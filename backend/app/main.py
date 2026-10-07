@@ -1,9 +1,13 @@
+from fastapi import FastAPI
+
 from app.core.config import settings
 
+app = FastAPI(
+    title=settings.APP_NAME,
+    version=settings.APP_VERSION,
+)
 
-def main() -> None:
-    print(f"{settings.APP_NAME} v{settings.APP_VERSION}")
 
-
-if __name__ == "__main__":
-    main()
+@app.get("/health")
+def health_check() -> dict[str, str]:
+    return {"status": "ok"}
