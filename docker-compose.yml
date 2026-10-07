@@ -1,0 +1,9 @@
+services:
+  backend:
+    build:
+      context: ./backend
+    container_name: data-normalization-engine
+    working_dir: /app
+    volumes:
+      - ./backend/app:/app/app
+    command: python -m app.main
