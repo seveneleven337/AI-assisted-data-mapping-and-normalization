@@ -1,3 +1,4 @@
+
 # Python
 __pycache__/
 *.py[cod]
@@ -11,6 +12,8 @@ env/
 
 # Environment variables
 .env
+.env.*
+!.env.example
 
 # IDE
 .vscode/
@@ -20,5 +23,5 @@ env/
 .DS_Store
 Thumbs.db
 
-# Docker
+# Logs
 *.log
