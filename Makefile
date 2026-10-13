@@ -1,13 +1,22 @@
-.PHONY: build test up down
+
+.PHONY: build test up down logs config
+
+COMPOSE = docker compose --env-file .env.dev
 
 build:
-	docker compose build
+	$(COMPOSE) build
 
 test:
-	docker compose run --rm backend python -m pytest
+	$(COMPOSE) run --rm backend python -m pytest
 
 up:
-	docker compose up
+	$(COMPOSE) up --build -d
 
 down:
-	docker compose down
+	$(COMPOSE) down
+
+logs:
+	$(COMPOSE) logs -f
+
+config:
+	$(COMPOSE) config
