@@ -1,0 +1,156 @@
+import asyncio
+import json
+from types import SimpleNamespace
+
+import pytest
+from google.genai import errors
+
+from app.genai.llm.gemini import (
+    GeminiClient,
+    LLMError,
+    LLMRateLimitError,
+)
+from app.genai.response.models import NormalizationProposal
+
+
+VALID_RESPONSE = {
+    "normalized_schema": [
+        {
+            "name": "email",
+            "dtype": "string",
+            "description": "Email address of the employee.",
+        }
+    ],
+    "mappings": [
+        {
+            "source_column": "E-mail",
+            "target_field": "email",
+            "confidence": 0.95,
+            "reason": "Values match the email pattern.",
+        }
+    ],
+}
+
+
+class FakeModels:
+    def __init__(
+        self,
+        text: str | None = None,
+        error: Exception | None = None,
+    ) -> None:
+        self.text = text
+        self.error = error
+        self.calls: list[dict[str, object]] = []
+
+    async def generate_content(self, **kwargs: object) -> SimpleNamespace:
+        self.calls.append(kwargs)
+
+        if self.error is not None:
+            raise self.error
+
+        return SimpleNamespace(text=self.text)
+
+
+def create_client(models: FakeModels) -> GeminiClient:
+    client = GeminiClient(api_key="test-key", model="test-model")
+    client._client = SimpleNamespace(
+        aio=SimpleNamespace(models=models),
+    )
+
+    return client
+
+
+def test_client_requires_api_key() -> None:
+    with pytest.raises(ValueError):
+        GeminiClient(api_key="", model="test-model")
+
+
+def test_propose_returns_validated_proposal() -> None:
+    models = FakeModels(text=json.dumps(VALID_RESPONSE))
+    client = create_client(models)
+
+    proposal = asyncio.run(client.propose("test prompt"))
+
+    assert proposal == NormalizationProposal.model_validate(
+        VALID_RESPONSE
+    )
+
+
+def test_propose_sends_prompt_and_response_schema() -> None:
+    models = FakeModels(text=json.dumps(VALID_RESPONSE))
+    client = create_client(models)
+
+    asyncio.run(client.propose("test prompt"))
+
+    call = models.calls[0]
+
+    assert call["model"] == "test-model"
+    assert call["contents"] == "test prompt"
+    assert call["config"].response_mime_type == "application/json"
+    assert call["config"].response_json_schema == (
+        NormalizationProposal.model_json_schema()
+    )
+
+
+def test_propose_raises_on_api_error() -> None:
+    error = errors.APIError(
+        code=500,
+        response_json={
+            "error": {
+                "message": "Internal error.",
+                "status": "INTERNAL",
+            }
+        },
+    )
+    client = create_client(FakeModels(error=error))
+
+    with pytest.raises(LLMError, match="Gemini request failed"):
+        asyncio.run(client.propose("test prompt"))
+
+
+def test_propose_raises_rate_limit_error_on_429() -> None:
+    error = errors.APIError(
+        code=429,
+        response_json={
+            "error": {
+                "message": "Resource has been exhausted.",
+                "status": "RESOURCE_EXHAUSTED",
+            }
+        },
+    )
+    client = create_client(FakeModels(error=error))
+
+    with pytest.raises(LLMRateLimitError, match="rate limit reached"):
+        asyncio.run(client.propose("test prompt"))
+
+
+def test_propose_raises_on_empty_response() -> None:
+    client = create_client(FakeModels(text=""))
+
+    with pytest.raises(LLMError, match="empty response"):
+        asyncio.run(client.propose("test prompt"))
+
+
+def test_propose_raises_on_response_outside_schema() -> None:
+    invalid_response = {
+        **VALID_RESPONSE,
+        "mappings": [
+            {
+                **VALID_RESPONSE["mappings"][0],
+                "confidence": 1.5,
+            }
+        ],
+    }
+    client = create_client(
+        FakeModels(text=json.dumps(invalid_response))
+    )
+
+    with pytest.raises(LLMError, match="response schema"):
+        asyncio.run(client.propose("test prompt"))
+
+
+def test_propose_raises_on_invalid_json() -> None:
+    client = create_client(FakeModels(text="not json"))
+
+    with pytest.raises(LLMError, match="response schema"):
+        asyncio.run(client.propose("test prompt"))
