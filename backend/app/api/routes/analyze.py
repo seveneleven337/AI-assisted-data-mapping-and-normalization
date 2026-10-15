@@ -1,6 +1,6 @@
 
 """
-API routes for the analysis endpoint. Same as OG, just moved the prompt builder to a separate file.
+API routes for the analysis endpoint. Same as OG, just moved the prompt builder to a separate file
 """
 
 
