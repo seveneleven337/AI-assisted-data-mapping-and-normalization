@@ -21,6 +21,7 @@ You must use all available evidence:
 - detected patterns
 - domain information
 - domain knowledge
+- user context
 
 Important rules:
 
@@ -37,6 +38,8 @@ Important rules:
 11. Do not generate an Excel file.
 12. Do not propose value transformations yet. Transformation planning
     will be handled by a later stage of the system.
+13. User context, when given, is information from the user about the
+    fields. Use it as evidence together with the observed data.
 
 The output must strictly follow the provided response schema.
 """.strip()

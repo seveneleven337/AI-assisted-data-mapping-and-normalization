@@ -32,6 +32,31 @@ class PatternDetector:
         r"^\+?[0-9][0-9\s().-]{6,}$"
     )
 
+    PERCENTAGE_PATTERN = re.compile(
+        r"^[+-]?\d+(?:[.,]\d+)?\s?%$"
+    )
+
+    # Amounts such as 3200, 3,200.50, 1.234,50 or 1 000 000.
+    CURRENCY_AMOUNT = r"[+-]?\d+(?:[,.\s]\d{3})*(?:[.,]\d+)?"
+
+    CURRENCY_UNIT = (
+        r"(?:[$€£¥₹]"
+        r"|USD|EUR|GBP|JPY|CNY|INR|SEK|NOK|DKK|CHF|CAD|AUD)"
+    )
+
+    # A plain number is not a currency; a symbol or code is required.
+    CURRENCY_PATTERN = re.compile(
+        rf"^(?:[+-]?{CURRENCY_UNIT}\s?{CURRENCY_AMOUNT}"
+        rf"|{CURRENCY_AMOUNT}\s?{CURRENCY_UNIT})$",
+        re.IGNORECASE,
+    )
+
+    # 0/1 and t/f are excluded: they are easily confused with counts
+    # and single-letter codes such as M/F.
+    BOOLEAN_VALUES = frozenset(
+        {"true", "false", "yes", "no", "y", "n"}
+    )
+
     DATE_FORMATS = (
         "%Y-%m-%d",
         "%d/%m/%Y",
@@ -84,6 +109,9 @@ class PatternDetector:
             ("url", self._is_url),
             ("uuid", self._is_uuid),
             ("phone", self._is_phone),
+            ("percentage", self._is_percentage),
+            ("currency", self._is_currency),
+            ("boolean", self._is_boolean),
             ("date", self._is_date),
             ("datetime", self._is_datetime),
         )
@@ -134,6 +162,18 @@ class PatternDetector:
             digits >= 7
             and bool(cls.PHONE_PATTERN.fullmatch(value))
         )
+
+    @classmethod
+    def _is_percentage(cls, value: str) -> bool:
+        return bool(cls.PERCENTAGE_PATTERN.fullmatch(value))
+
+    @classmethod
+    def _is_currency(cls, value: str) -> bool:
+        return bool(cls.CURRENCY_PATTERN.fullmatch(value))
+
+    @classmethod
+    def _is_boolean(cls, value: str) -> bool:
+        return value.lower() in cls.BOOLEAN_VALUES
 
     @classmethod
     def _is_date(cls, value: str) -> bool:

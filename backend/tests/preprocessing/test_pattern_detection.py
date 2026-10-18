@@ -95,6 +95,73 @@ def test_detect_datetime_pattern() -> None:
     assert results[0].patterns[0].match_ratio == 1.0
 
 
+def test_detect_percentage_pattern() -> None:
+    table = CSVTable(
+        columns=["tax_rate"],
+        rows=[
+            {"tax_rate": "10%"},
+            {"tax_rate": "12.5%"},
+            {"tax_rate": "24,5 %"},
+            {"tax_rate": "-3%"},
+        ],
+    )
+
+    results = PatternDetector().detect(table)
+
+    assert results[0].patterns[0].pattern == "percentage"
+    assert results[0].patterns[0].match_ratio == 1.0
+
+
+def test_detect_currency_pattern() -> None:
+    table = CSVTable(
+        columns=["salary"],
+        rows=[
+            {"salary": "$3,200"},
+            {"salary": "€1.234,50"},
+            {"salary": "4100 EUR"},
+            {"salary": "£99.99"},
+            {"salary": "usd 1 000 000"},
+        ],
+    )
+
+    results = PatternDetector().detect(table)
+
+    assert results[0].patterns[0].pattern == "currency"
+    assert results[0].patterns[0].match_ratio == 1.0
+
+
+def test_plain_numbers_are_not_currency() -> None:
+    table = CSVTable(
+        columns=["monthly_pay"],
+        rows=[
+            {"monthly_pay": "3200"},
+            {"monthly_pay": "4100.50"},
+        ],
+    )
+
+    results = PatternDetector().detect(table)
+
+    assert results[0].patterns == []
+
+
+def test_detect_boolean_pattern() -> None:
+    table = CSVTable(
+        columns=["is_active"],
+        rows=[
+            {"is_active": "yes"},
+            {"is_active": "No"},
+            {"is_active": "Y"},
+            {"is_active": "n"},
+            {"is_active": "TRUE"},
+        ],
+    )
+
+    results = PatternDetector().detect(table)
+
+    assert results[0].patterns[0].pattern == "boolean"
+    assert results[0].patterns[0].match_ratio == 1.0
+
+
 def test_ignore_column_with_insufficient_pattern_matches() -> None:
     table = CSVTable(
         columns=["email"],

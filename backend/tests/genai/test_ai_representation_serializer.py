@@ -97,6 +97,31 @@ def test_serialize_with_domain_knowledge() -> None:
     assert "work_email" in employee_email["aliases"]
 
 
+def test_serialize_domain_without_domain_knowledge() -> None:
+    table = TableRepresentation(
+        row_count=1,
+        column_count=1,
+        columns=[
+            ColumnRepresentation(
+                name="invoice_total",
+                position=0,
+                dtype="float",
+                null_ratio=0.0,
+                unique_ratio=1.0,
+                sample_values=["120.50"],
+            )
+        ],
+    )
+
+    result = AIRepresentationSerializer().serialize(
+        table,
+        domain="finance",
+    )
+
+    assert result.domain == "finance"
+    assert result.domain_knowledge == []
+
+
 def test_serializer_does_not_mutate_source_representation() -> None:
     sample_values = ["Alice", "Bob"]
     detected_patterns = ["email"]
@@ -124,3 +149,22 @@ def test_serializer_does_not_mutate_source_representation() -> None:
 
     assert sample_values == ["Alice", "Bob"]
     assert detected_patterns == ["email"]
+
+def test_serializer_includes_trimmed_user_context() -> None:
+    table = TableRepresentation(
+        row_count=0,
+        column_count=0,
+        columns=[],
+    )
+
+    serializer = AIRepresentationSerializer()
+
+    assert serializer.serialize(
+        table,
+        user_context="  pay is monthly  ",
+    ).user_context == "pay is monthly"
+    assert serializer.serialize(
+        table,
+        user_context="   ",
+    ).user_context is None
+    assert serializer.serialize(table).user_context is None

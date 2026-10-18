@@ -1,59 +1,77 @@
-from functools import lru_cache
+"""
+API route that returns the normalized data as a CSV download.
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+It takes the same CSV again together with the mappings from /analyze, which
+the user may have reviewed. Gemini is not called again: the mappings are
+applied directly, so the file always matches what the user saw.
+"""
 
-from app.api.pipeline import build_prompt
-from app.core.config import settings
-from app.genai.llm.gemini import (
-    GeminiClient,
-    LLMError,
-    LLMRateLimitError,
-)
+
+import re
+from pathlib import Path
+
+from fastapi import APIRouter, File, Form, HTTPException, UploadFile
+from fastapi.responses import Response
+from pydantic import BaseModel, Field, TypeAdapter, ValidationError
+
+from app.api.pipeline import read_table
+from app.postprocessing.export import export_csv
 
 
 router = APIRouter()
 
 
-@lru_cache
-def _create_gemini_client(api_key: str, model: str) -> GeminiClient:
-    return GeminiClient(api_key=api_key, model=model)
+class MappingInput(BaseModel):
+    # Other fields, such as confidence and reason, are ignored, so the
+    # mappings from /analyze can be sent back as they are.
+    source: str = Field(min_length=1)
+    target: str = Field(min_length=1)
 
 
-def get_gemini_client() -> GeminiClient:
-    if not settings.GEMINI_API_KEY:
-        raise HTTPException(
-            status_code=503,
-            detail="Gemini is not configured. Set GEMINI_API_KEY.",
-        )
-
-    return _create_gemini_client(
-        settings.GEMINI_API_KEY,
-        settings.GEMINI_MODEL,
-    )
+_MAPPINGS_ADAPTER = TypeAdapter(list[MappingInput])
 
 
 @router.post("/normalize")
 async def normalize(
     file: UploadFile = File(...),
-    domain: str | None = Form(default=None),
-    client: GeminiClient = Depends(get_gemini_client),
-) -> dict[str, object]:
-    prompt = await build_prompt(file, domain)
+    mappings: str = Form(...),
+) -> Response:
+    table = await read_table(file)
 
     try:
-        proposal = await client.propose(prompt)
-    except LLMRateLimitError as exc:
+        parsed_mappings = _MAPPINGS_ADAPTER.validate_json(mappings)
+    except ValidationError as exc:
         raise HTTPException(
-            status_code=429,
-            detail=str(exc),
-        ) from exc
-    except LLMError as exc:
-        raise HTTPException(
-            status_code=502,
-            detail=str(exc),
+            status_code=422,
+            detail=(
+                "Mappings must be a JSON list of objects with source and "
+                "target, like the mappings returned by /analyze."
+            ),
         ) from exc
 
-    return {
-        "model": client.model,
-        "proposal": proposal.model_dump(),
-    }
+    content = export_csv(
+        table,
+        {
+            mapping.source: mapping.target
+            for mapping in parsed_mappings
+        },
+    )
+
+    return Response(
+        content=content.encode("utf-8"),
+        media_type="text/csv; charset=utf-8",
+        headers={
+            "Content-Disposition": (
+                f'attachment; filename="{_output_filename(file.filename)}"'
+            ),
+        },
+    )
+
+
+def _output_filename(filename: str | None) -> str:
+    stem = Path(filename or "data").stem
+
+    # Only plain characters, so the name is safe inside the header.
+    safe_stem = re.sub(r"[^A-Za-z0-9_.-]", "_", stem) or "data"
+
+    return f"{safe_stem}_normalized.csv"
