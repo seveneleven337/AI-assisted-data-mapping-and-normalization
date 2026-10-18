@@ -1,6 +1,10 @@
 from app.preprocessing.domain.dictionaries.hr import (
     HR_DOMAIN_KNOWLEDGE,
 )
+from app.preprocessing.domain.registry import (
+    get_domain_knowledge,
+    normalize_domain,
+)
 
 
 def test_hr_domain_knowledge() -> None:
@@ -50,3 +54,15 @@ def test_hr_contains_employment_dates() -> None:
 
     assert "hire_date" in concept_names
     assert "termination_date" in concept_names
+
+
+def test_normalize_domain() -> None:
+    assert normalize_domain(" Finance ") == "finance"
+    assert normalize_domain("   ") is None
+    assert normalize_domain(None) is None
+
+
+def test_get_domain_knowledge() -> None:
+    assert get_domain_knowledge(" HR ") is HR_DOMAIN_KNOWLEDGE
+    assert get_domain_knowledge("finance") is None
+    assert get_domain_knowledge(None) is None

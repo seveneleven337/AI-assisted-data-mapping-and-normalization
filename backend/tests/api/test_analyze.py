@@ -1,100 +1,298 @@
+from collections.abc import Iterator
+
+import pytest
 from fastapi.testclient import TestClient
 
+from app.api.routes.analyze import get_gemini_client
+from app.core.config import settings
+from app.genai.llm.gemini import LLMError, LLMRateLimitError
+from app.genai.response.models import NormalizationProposal
 from app.main import app
 
 
 client = TestClient(app)
 
 
-def test_analyze_csv_without_domain() -> None:
-    csv_content = (
+PROPOSAL = NormalizationProposal.model_validate(
+    {
+        "normalized_schema": [
+            {
+                "name": "email",
+                "dtype": "string",
+                "description": "Email address of the employee.",
+            }
+        ],
+        "mappings": [
+            {
+                "source_column": "email",
+                "target_field": "email",
+                "confidence": 0.95,
+                "reason": "Values match the email pattern.",
+            }
+        ],
+    }
+)
+
+
+class FakeGeminiClient:
+    model = "fake-model"
+
+    def __init__(self, error: Exception | None = None) -> None:
+        self.error = error
+        self.prompts: list[str] = []
+
+    async def propose(self, prompt: str) -> NormalizationProposal:
+        self.prompts.append(prompt)
+
+        if self.error is not None:
+            raise self.error
+
+        return PROPOSAL
+
+
+@pytest.fixture
+def fake_gemini() -> Iterator[FakeGeminiClient]:
+    fake = FakeGeminiClient()
+    app.dependency_overrides[get_gemini_client] = lambda: fake
+
+    yield fake
+
+    app.dependency_overrides.clear()
+
+
+def post_csv(
+    csv_content: str,
+    filename: str = "employees.csv",
+    domain: str | None = None,
+    context: str | None = None,
+):
+    data = {
+        key: value
+        for key, value in {"domain": domain, "context": context}.items()
+        if value is not None
+    }
+
+    return client.post(
+        "/analyze",
+        files={
+            "file": (
+                filename,
+                csv_content,
+                "text/csv",
+            )
+        },
+        data=data or None,
+    )
+
+
+def error_body(code: int, message: str) -> dict[str, object]:
+    return {
+        "status": False,
+        "code": code,
+        "message": message,
+        "data": None,
+    }
+
+
+def test_analyze_returns_report(
+    fake_gemini: FakeGeminiClient,
+) -> None:
+    response = post_csv(
         "name,email\n"
-        "Alice,alice@example.com\n"
-        "Bob,bob@example.com\n"
-    )
-
-    response = client.post(
-        "/analyze",
-        files={
-            "file": (
-                "employees.csv",
-                csv_content,
-                "text/csv",
-            )
-        },
+        "Alice,alice@example.com\n",
+        domain="hr",
     )
 
     assert response.status_code == 200
-
-    data = response.json()
-
-    assert "prompt" in data
-    assert "alice@example.com" in data["prompt"]
-    assert '"domain": null' in data["prompt"]
-
-
-def test_analyze_csv_with_hr_domain() -> None:
-    csv_content = (
-        "employee_email,salary\n"
-        "alice@example.com,50000\n"
-        "bob@example.com,60000\n"
-    )
-
-    response = client.post(
-        "/analyze",
-        files={
-            "file": (
-                "employees.csv",
-                csv_content,
-                "text/csv",
-            )
-        },
-        data={
-            "domain": "hr",
-        },
-    )
-
-    assert response.status_code == 200
-
-    data = response.json()
-
-    assert "prompt" in data
-    assert '"domain": "hr"' in data["prompt"]
-    assert '"name": "employee_email"' in data["prompt"]
-    assert '"name": "salary"' in data["prompt"]
-
-
-def test_analyze_rejects_non_csv_file() -> None:
-    response = client.post(
-        "/analyze",
-        files={
-            "file": (
-                "employees.xlsx",
-                b"not a csv",
-                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-            )
-        },
-    )
-
-    assert response.status_code == 400
     assert response.json() == {
-        "detail": "Only CSV files are supported."
+        "status": True,
+        "code": 200,
+        "message": "Normalization proposal created.",
+        "data": {
+            "model": "fake-model",
+            "summary": {
+                "source_columns": 2,
+                "mapped_columns": 1,
+                "high_confidence": 1,
+                "review_required": 0,
+                "review_threshold": 0.95,
+                "warnings": 1,
+            },
+            "mappings": [
+                {
+                    "source": "email",
+                    "target": "email",
+                    "confidence": 0.95,
+                    "status": "high_confidence",
+                    "reason": "Values match the email pattern.",
+                }
+            ],
+            "warnings": [
+                "'name' has no mapping and keeps its original name.",
+            ],
+            "preview": {
+                "note": "Columns renamed, values unchanged.",
+                "rows_shown": 1,
+                "rows_total": 1,
+                "rows": [
+                    {"name": "Alice", "email": "alice@example.com"},
+                ],
+            },
+        },
     }
 
 
-def test_analyze_rejects_invalid_csv() -> None:
-    response = client.post(
-        "/analyze",
-        files={
-            "file": (
-                "employees.csv",
-                b"",
-                "text/csv",
-            )
-        },
+def test_analyze_prints_report_to_terminal(
+    fake_gemini: FakeGeminiClient,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    post_csv(
+        "email\n"
+        "alice@example.com\n",
     )
 
+    output = capsys.readouterr().out
+
+    assert "=== Normalization result (fake-model) ===" in output
+    assert "alice@example.com" in output
+
+
+def test_analyze_sends_built_prompt_to_gemini(
+    fake_gemini: FakeGeminiClient,
+) -> None:
+    post_csv(
+        "name,email\n"
+        "Alice,alice@example.com\n",
+        domain="hr",
+        context="email is the work email address",
+    )
+
+    prompt = fake_gemini.prompts[0]
+
+    assert "You are an AI data normalization assistant." in prompt
+    assert "alice@example.com" in prompt
+    assert '"domain": "hr"' in prompt
+    assert '"user_context": "email is the work email address"' in prompt
+
+
+def test_analyze_rejects_too_long_context(
+    fake_gemini: FakeGeminiClient,
+) -> None:
+    response = post_csv(
+        "name\nAlice\n",
+        context="x" * (settings.MAX_CONTEXT_LENGTH + 1),
+    )
+
+    body = response.json()
+
+    assert response.status_code == 422
+    assert body["message"] == "Invalid request."
+    assert body["data"][0]["loc"] == ["body", "context"]
+    assert fake_gemini.prompts == []
+
+
+def test_analyze_rejects_too_large_file(
+    fake_gemini: FakeGeminiClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(settings, "MAX_UPLOAD_SIZE_MB", 1)
+
+    response = post_csv("name\n" + "x" * (1024 * 1024))
+
+    assert response.status_code == 413
+    assert response.json() == error_body(
+        413,
+        "File is too large. The maximum size is 1 MB. Upload a smaller file.",
+    )
+    assert fake_gemini.prompts == []
+
+
+def test_analyze_returns_bad_gateway_on_llm_error(
+    fake_gemini: FakeGeminiClient,
+) -> None:
+    fake_gemini.error = LLMError("Gemini returned an empty response.")
+
+    response = post_csv("name\nAlice\n")
+
+    assert response.status_code == 502
+    assert response.json() == error_body(
+        502,
+        "The AI analysis failed. Try again in a moment.",
+    )
+
+
+def test_analyze_returns_too_many_requests_on_rate_limit(
+    fake_gemini: FakeGeminiClient,
+) -> None:
+    fake_gemini.error = LLMRateLimitError(
+        "Gemini rate limit reached. Try again later."
+    )
+
+    response = post_csv("name\nAlice\n")
+
+    assert response.status_code == 429
+    assert response.json() == error_body(
+        429,
+        "Gemini rate limit reached. Try again later.",
+    )
+
+
+def test_analyze_rejects_non_csv_file(
+    fake_gemini: FakeGeminiClient,
+) -> None:
+    response = post_csv("not a csv", filename="employees.xlsx")
+
     assert response.status_code == 400
-    assert response.json() == {
-        "detail": "CSV content is empty."
-    }
+    assert response.json() == error_body(
+        400,
+        "Only CSV files are supported. Choose a file that ends in .csv.",
+    )
+    assert fake_gemini.prompts == []
+
+
+def test_analyze_requires_file(
+    fake_gemini: FakeGeminiClient,
+) -> None:
+    response = client.post("/analyze")
+
+    body = response.json()
+
+    assert response.status_code == 422
+    assert body["status"] is False
+    assert body["code"] == 422
+    assert body["message"] == "Invalid request."
+    assert body["data"][0]["loc"] == ["body", "file"]
+
+
+def test_analyze_wraps_unexpected_errors(
+    fake_gemini: FakeGeminiClient,
+) -> None:
+    fake_gemini.error = RuntimeError("boom")
+
+    response = TestClient(
+        app,
+        raise_server_exceptions=False,
+    ).post(
+        "/analyze",
+        files={"file": ("employees.csv", "name\nAlice\n", "text/csv")},
+    )
+
+    assert response.status_code == 500
+    assert response.json() == error_body(
+        500,
+        "Something went wrong on the server. Try again later.",
+    )
+
+
+def test_analyze_requires_api_key(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(settings, "GEMINI_API_KEY", "")
+
+    response = post_csv("name\nAlice\n")
+
+    assert response.status_code == 503
+    assert response.json() == error_body(
+        503,
+        "Gemini is not configured. Set GEMINI_API_KEY.",
+    )

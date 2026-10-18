@@ -94,3 +94,18 @@ def test_build_prompt_contains_domain_information() -> None:
     assert '"domain": "hr"' in prompt
     assert '"name": "employee_email"' in prompt
     assert '"work_email"' in prompt
+
+def test_build_prompt_contains_user_context() -> None:
+    representation = AIRepresentation(
+        table={
+            "row_count": 0,
+            "column_count": 0,
+        },
+        columns=[],
+        user_context="pay is the monthly salary in euros",
+    )
+
+    prompt = PromptBuilder().build(representation)
+
+    assert "User context, when given" in prompt
+    assert '"user_context": "pay is the monthly salary in euros"' in prompt
