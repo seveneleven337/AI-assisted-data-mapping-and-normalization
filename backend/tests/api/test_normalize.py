@@ -1,69 +1,24 @@
-from collections.abc import Iterator
+import json
 
-import pytest
 from fastapi.testclient import TestClient
 
-from app.api.routes.normalize import get_gemini_client
-from app.core.config import settings
-from app.genai.llm.gemini import LLMError, LLMRateLimitError
-from app.genai.response.models import NormalizationProposal
 from app.main import app
 
 
 client = TestClient(app)
 
 
-PROPOSAL = NormalizationProposal.model_validate(
-    {
-        "normalized_schema": [
-            {
-                "name": "email",
-                "dtype": "string",
-                "description": "Email address of the employee.",
-            }
-        ],
-        "mappings": [
-            {
-                "source_column": "email",
-                "target_field": "email",
-                "confidence": 0.95,
-                "reason": "Values match the email pattern.",
-            }
-        ],
-    }
+CSV_CONTENT = (
+    "emp_no,monthly_pay,notes\n"
+    "1001,3200,first\n"
+    "1002,4100,second\n"
 )
 
 
-class FakeGeminiClient:
-    model = "fake-model"
-
-    def __init__(self, error: LLMError | None = None) -> None:
-        self.error = error
-        self.prompts: list[str] = []
-
-    async def propose(self, prompt: str) -> NormalizationProposal:
-        self.prompts.append(prompt)
-
-        if self.error is not None:
-            raise self.error
-
-        return PROPOSAL
-
-
-@pytest.fixture
-def fake_gemini() -> Iterator[FakeGeminiClient]:
-    fake = FakeGeminiClient()
-    app.dependency_overrides[get_gemini_client] = lambda: fake
-
-    yield fake
-
-    app.dependency_overrides.clear()
-
-
-def post_csv(
-    csv_content: str,
+def post_normalize(
+    mappings: object,
+    csv_content: str = CSV_CONTENT,
     filename: str = "employees.csv",
-    domain: str | None = None,
 ):
     return client.post(
         "/normalize",
@@ -74,90 +29,109 @@ def post_csv(
                 "text/csv",
             )
         },
-        data={"domain": domain} if domain else None,
+        data={
+            "mappings": (
+                mappings
+                if isinstance(mappings, str)
+                else json.dumps(mappings)
+            ),
+        },
     )
 
 
-def test_normalize_returns_proposal(
-    fake_gemini: FakeGeminiClient,
-) -> None:
-    response = post_csv(
-        "name,email\n"
-        "Alice,alice@example.com\n",
-        domain="hr",
+def test_normalize_returns_csv_with_renamed_columns() -> None:
+    response = post_normalize(
+        [
+            {"source": "emp_no", "target": "employee_id"},
+            {"source": "monthly_pay", "target": "salary"},
+        ]
     )
 
     assert response.status_code == 200
-    assert response.json() == {
-        "model": "fake-model",
-        "proposal": PROPOSAL.model_dump(),
-    }
-
-
-def test_normalize_sends_built_prompt_to_gemini(
-    fake_gemini: FakeGeminiClient,
-) -> None:
-    post_csv(
-        "name,email\n"
-        "Alice,alice@example.com\n",
-        domain="hr",
+    assert response.headers["content-type"] == "text/csv; charset=utf-8"
+    assert response.headers["content-disposition"] == (
+        'attachment; filename="employees_normalized.csv"'
+    )
+    assert response.text == (
+        "employee_id,salary,notes\r\n"
+        "1001,3200,first\r\n"
+        "1002,4100,second\r\n"
     )
 
-    prompt = fake_gemini.prompts[0]
 
-    assert "You are an AI data normalization assistant." in prompt
-    assert "alice@example.com" in prompt
-    assert '"domain": "hr"' in prompt
-
-
-def test_normalize_returns_bad_gateway_on_llm_error(
-    fake_gemini: FakeGeminiClient,
-) -> None:
-    fake_gemini.error = LLMError("Gemini returned an empty response.")
-
-    response = post_csv("name\nAlice\n")
-
-    assert response.status_code == 502
-    assert response.json() == {
-        "detail": "Gemini returned an empty response."
-    }
-
-
-def test_normalize_returns_too_many_requests_on_rate_limit(
-    fake_gemini: FakeGeminiClient,
-) -> None:
-    fake_gemini.error = LLMRateLimitError(
-        "Gemini rate limit reached. Try again later."
+def test_normalize_accepts_mappings_from_analyze() -> None:
+    # The mappings from /analyze have extra fields, which are ignored.
+    response = post_normalize(
+        [
+            {
+                "source": "emp_no",
+                "target": "employee_id",
+                "confidence": 0.97,
+                "status": "high_confidence",
+                "reason": "Looks like an employee number.",
+            },
+            {
+                "source": "bonus",
+                "target": "bonus",
+                "confidence": 0.40,
+                "status": "review_required",
+                "reason": "Not a column in the CSV.",
+            },
+        ]
     )
 
-    response = post_csv("name\nAlice\n")
+    assert response.status_code == 200
+    assert response.text.splitlines()[0] == "employee_id,monthly_pay,notes"
 
-    assert response.status_code == 429
+
+def test_normalize_uses_safe_download_name() -> None:
+    response = post_normalize(
+        [],
+        filename="hr data (2).csv",
+    )
+
+    assert response.headers["content-disposition"] == (
+        'attachment; filename="hr_data__2__normalized.csv"'
+    )
+
+
+def test_normalize_rejects_invalid_mappings() -> None:
+    response = post_normalize([{"source": "emp_no"}])
+
+    assert response.status_code == 422
     assert response.json() == {
-        "detail": "Gemini rate limit reached. Try again later."
+        "status": False,
+        "code": 422,
+        "message": (
+            "Mappings must be a JSON list of objects with source and "
+            "target, like the mappings returned by /analyze."
+        ),
+        "data": None,
     }
 
 
-def test_normalize_rejects_non_csv_file(
-    fake_gemini: FakeGeminiClient,
-) -> None:
-    response = post_csv("not a csv", filename="employees.xlsx")
+def test_normalize_rejects_mappings_that_are_not_json() -> None:
+    response = post_normalize("emp_no -> employee_id")
+
+    assert response.status_code == 422
+
+
+def test_normalize_requires_mappings() -> None:
+    response = client.post(
+        "/normalize",
+        files={"file": ("employees.csv", CSV_CONTENT, "text/csv")},
+    )
+
+    body = response.json()
+
+    assert response.status_code == 422
+    assert body["data"][0]["loc"] == ["body", "mappings"]
+
+
+def test_normalize_rejects_non_csv_file() -> None:
+    response = post_normalize([], filename="employees.xlsx")
 
     assert response.status_code == 400
-    assert response.json() == {
-        "detail": "Only CSV files are supported."
-    }
-    assert fake_gemini.prompts == []
-
-
-def test_normalize_requires_api_key(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(settings, "GEMINI_API_KEY", "")
-
-    response = post_csv("name\nAlice\n")
-
-    assert response.status_code == 503
-    assert response.json() == {
-        "detail": "Gemini is not configured. Set GEMINI_API_KEY."
-    }
+    assert response.json()["message"] == (
+        "Only CSV files are supported. Choose a file that ends in .csv."
+    )

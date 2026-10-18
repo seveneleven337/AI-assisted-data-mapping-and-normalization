@@ -22,3 +22,4 @@ class AIRepresentation:
     domain_knowledge: list[dict[str, object]] = field(
         default_factory=list
     )
+    user_context: str | None = None

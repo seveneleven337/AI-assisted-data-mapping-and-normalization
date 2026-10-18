@@ -12,7 +12,9 @@ class AIRepresentationSerializer:
     def serialize(
         self,
         table: TableRepresentation,
+        domain: str | None = None,
         domain_knowledge: DomainKnowledge | None = None,
+        user_context: str | None = None,
     ) -> AIRepresentation:
         columns = [
             AIColumnRepresentation(
@@ -51,16 +53,21 @@ class AIRepresentationSerializer:
                 for concept in domain_knowledge.concepts
             ]
 
+        if user_context is not None:
+            user_context = user_context.strip() or None
+
         return AIRepresentation(
             table={
                 "row_count": table.row_count,
                 "column_count": table.column_count,
             },
             columns=columns,
+            # A domain without a dictionary is still useful context.
             domain=(
                 domain_knowledge.domain
                 if domain_knowledge is not None
-                else None
+                else domain
             ),
             domain_knowledge=serialized_domain_knowledge,
+            user_context=user_context,
         )
