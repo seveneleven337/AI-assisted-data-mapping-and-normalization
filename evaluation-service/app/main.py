@@ -1,4 +1,5 @@
 from fastapi import FastAPI
+from app.api.evaluate import router as evaluate_router
 
 app = FastAPI(
     title="Evaluation Service",
@@ -9,6 +10,8 @@ app = FastAPI(
     version="0.1.0",
 )
 
+
+app.include_router(evaluate_router)
 
 @app.get("/health", tags=["Health"])
 def health_check() -> dict[str, str]:
