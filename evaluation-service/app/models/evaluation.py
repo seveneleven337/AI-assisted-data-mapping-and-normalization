@@ -21,9 +21,9 @@ class ProposedField(BaseModel):
     description: str | None = None
 
 class Timing(BaseModel):
-    dataset_processing_ms: int
-    schema_generation_ms: int
-    mapping_generation_ms: int
+    dataset_processing_ms: int | None = None
+    schema_generation_ms: int | None = None
+    mapping_generation_ms: int | None = None
 
 class EvaluationRequest(BaseModel):
     dataset_id: str
@@ -31,6 +31,6 @@ class EvaluationRequest(BaseModel):
     domain: str | None = None
     dataset_metadata: DatasetMetadata
     ground_truth_schema: list[GroundTruthItem]
-    proposed_schema: list[ProposedField]
+    proposed_schema: list[ProposedField] | None = None
     mappings: list[Mapping]
     timing: Timing | None = None
