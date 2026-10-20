@@ -30,7 +30,6 @@ class EvaluationRequest(BaseModel):
     model: str
     domain: str | None = None
     dataset_metadata: DatasetMetadata
-    ground_truth_schema: list[GroundTruthItem]
     proposed_schema: list[ProposedField] | None = None
     mappings: list[Mapping]
     timing: Timing | None = None
