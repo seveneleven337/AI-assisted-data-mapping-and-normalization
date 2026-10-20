@@ -137,35 +137,23 @@ def test_build_report_returns_structured_result() -> None:
     report = build_report(TABLE, proposal, "fake-model", max_rows=2)
 
     assert report == {
-        "proposed_schema": {
-            "fields": [
-                {
-                    "name": "employee_id",
-                    "dtype": "integer",
-                    "description": "The employee_id.",
-                    "sources": ["emp_no"],
-                },
-                {
-                    "name": "salary",
-                    "dtype": "integer",
-                    "description": "The salary.",
-                    "sources": ["monthly_pay"],
-                },
-            ],
-        },
         "mappings": [
             {
                 "source": "emp_no",
                 "target": "employee_id",
+                "dtype": "integer",
                 "confidence": 0.97,
                 "status": "high_confidence",
+                "description": "The employee_id.",
                 "reason": "emp_no looks like employee_id.",
             },
             {
                 "source": "monthly_pay",
                 "target": "salary",
+                "dtype": "integer",
                 "confidence": 0.80,
                 "status": "review_required",
+                "description": "The salary.",
                 "reason": "monthly_pay looks like salary.",
             },
         ],
@@ -203,9 +191,12 @@ def test_build_report_keeps_columns_that_map_to_the_same_target() -> None:
 
     report = build_report(TABLE, proposal, "fake-model")
 
-    assert report["proposed_schema"]["fields"][0]["sources"] == [
-        "emp_no",
-        "monthly_pay",
+    assert [
+        (mapping["source"], mapping["target"], mapping["dtype"])
+        for mapping in report["mappings"]
+    ] == [
+        ("emp_no", "employee_id", "integer"),
+        ("monthly_pay", "employee_id", "integer"),
     ]
     assert report["warnings"] == [
         "emp_no, monthly_pay all map to 'employee_id'.",
@@ -227,7 +218,37 @@ def test_build_report_warns_about_unused_schema_fields() -> None:
 
     report = build_report(TABLE, proposal, "fake-model")
 
-    assert report["proposed_schema"]["fields"][2]["sources"] == []
+    assert "bonus" not in [
+        mapping["target"]
+        for mapping in report["mappings"]
+    ]
+    assert report["summary"]["schema_fields"] == 3
     assert report["warnings"] == [
         "Proposed field 'bonus' has no source column.",
     ]
+
+
+def test_build_report_leaves_dtype_empty_for_target_outside_schema() -> None:
+    proposal = build_proposal(
+        ["employee_id"],
+        [
+            ("emp_no", "employee_id", 0.97),
+            ("monthly_pay", "salary", 0.97),
+        ],
+    )
+
+    report = build_report(TABLE, proposal, "fake-model")
+
+    assert report["mappings"][1] == {
+        "source": "monthly_pay",
+        "target": "salary",
+        "dtype": None,
+        "confidence": 0.97,
+        "status": "high_confidence",
+        "description": None,
+        "reason": "monthly_pay looks like salary.",
+    }
+    assert (
+        "Mapping target 'salary' is not in the proposed schema."
+        in report["warnings"]
+    )
