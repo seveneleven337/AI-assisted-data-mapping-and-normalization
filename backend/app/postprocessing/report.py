@@ -3,10 +3,9 @@ Turns a normalization result into a report. `build_report` returns it as a
 dictionary for the API response, and `format_report` returns it as plain text
 so it can be printed in the terminal.
 
-The API report uses the mapping fields from the design document (source,
-target, confidence and reason), with a review status, summary, warnings and
-row preview added. The proposed schema is left out of the API report because
-the UI does not show it, but the terminal report still prints it.
+The API report follows our design document: the proposed schema comes first
+(proposed_schema.fields), then the mappings to it (source, target, confidence
+and reason). A review status, summary, warnings and row preview are added.
 
 The row preview only renames columns using the mappings. Values are shown
 unchanged, because value transformations are not part of the AI stage yet.
@@ -32,6 +31,7 @@ def build_report(
     model: str,
     max_rows: int = 10,
 ) -> dict[str, Any]:
+    sources_by_target = _sources_by_target(proposal)
     warnings = _find_warnings(table, proposal)
     preview_columns = _preview_columns(table, proposal)
     preview_rows = table.rows[:max_rows]
@@ -58,8 +58,20 @@ def build_report(
     )
 
     return {
-        "model": model,
+        "proposed_schema": {
+            "fields": [
+                {
+                    "name": field.name,
+                    "dtype": field.dtype,
+                    "description": field.description,
+                    "sources": sources_by_target.get(field.name, []),
+                }
+                for field in proposal.normalized_schema
+            ],
+        },
+        "mappings": mappings,
         "summary": {
+            "schema_fields": len(proposal.normalized_schema),
             "source_columns": len(table.columns),
             "mapped_columns": sum(
                 column in mapped_sources
@@ -70,7 +82,6 @@ def build_report(
             "review_threshold": settings.REVIEW_THRESHOLD,
             "warnings": len(warnings),
         },
-        "mappings": mappings,
         "warnings": warnings,
         "preview": {
             "note": "Columns renamed, values unchanged.",
@@ -84,6 +95,7 @@ def build_report(
                 for row in preview_rows
             ],
         },
+        "model": model,
     }
 
 
@@ -225,6 +237,12 @@ def _find_warnings(
         if len(sources) > 1:
             warnings.append(
                 f"{', '.join(sources)} all map to '{target}'."
+            )
+
+    for field in proposal.normalized_schema:
+        if field.name not in sources_by_target:
+            warnings.append(
+                f"Proposed field '{field.name}' has no source column."
             )
 
     return warnings

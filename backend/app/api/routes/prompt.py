@@ -15,20 +15,23 @@ from app.core.config import settings
 router = APIRouter()
 
 
-@router.post("/prompt")
-async def prompt(
-    file: UploadFile = File(...),
-    domain: str | None = Form(default=None),
-    context: str | None = Form(
-        default=None,
-        max_length=settings.MAX_CONTEXT_LENGTH,
-    ),
-) -> APIResponse:
-    prepared = await prepare_input(file, domain, context)
+"""
+Builds a prompt from our uploaded CSV, it is for development purposes, the frontend should not call this. 
+"""
+# @router.post("/prompt")
+# async def prompt(
+#     file: UploadFile = File(...),
+#     domain: str | None = Form(default=None),
+#     context: str | None = Form(
+#         default=None,
+#         max_length=settings.MAX_CONTEXT_LENGTH,
+#     ),
+# ) -> APIResponse:
+#     prepared = await prepare_input(file, domain, context)
 
-    return APIResponse.success(
-        message="Prompt built.",
-        data={
-            "prompt": prepared.prompt,
-        },
-    )
+#     return APIResponse.success(
+#         message="Prompt built.",
+#         data={
+#             "prompt": prepared.prompt,
+#         },
+#     )

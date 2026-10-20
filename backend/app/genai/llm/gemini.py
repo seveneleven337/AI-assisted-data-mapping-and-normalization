@@ -1,5 +1,6 @@
 """
 A client for interacting with the Gemini LLM API, it reads the API key and model from environment variables and provides a method to propose normalization based on a given prompt.
+When Gemini answers with an error, the error keeps Gemini's own message and status code, so they can be shown to the user.
 """
 
 
@@ -12,6 +13,11 @@ from app.genai.response.models import NormalizationProposal
 
 class LLMError(RuntimeError):
     """Raised when the language model cannot produce a valid proposal."""
+
+    def __init__(self, message: str, code: int | None = None) -> None:
+        super().__init__(message)
+        # The HTTP status code Gemini answered with, if the request failed.
+        self.code = code
 
 
 class LLMRateLimitError(LLMError):
@@ -41,14 +47,14 @@ class GeminiClient:
                 config=config,
             )
         except errors.APIError as exc:
-            if exc.code == 429:
-                raise LLMRateLimitError(
-                    "Gemini rate limit reached. Try again later."
-                ) from exc
+            # Gemini's own message, for example that the model is under
+            # high demand, instead of the raw error with all its details.
+            message = exc.message or str(exc)
 
-            raise LLMError(
-                f"Gemini request failed: {exc}"
-            ) from exc
+            if exc.code == 429:
+                raise LLMRateLimitError(message, code=exc.code) from exc
+
+            raise LLMError(message, code=exc.code) from exc
 
         if not response.text:
             raise LLMError("Gemini returned an empty response.")

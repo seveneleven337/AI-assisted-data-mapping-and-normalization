@@ -137,14 +137,21 @@ def test_build_report_returns_structured_result() -> None:
     report = build_report(TABLE, proposal, "fake-model", max_rows=2)
 
     assert report == {
-        "model": "fake-model",
-        "summary": {
-            "source_columns": 2,
-            "mapped_columns": 2,
-            "high_confidence": 1,
-            "review_required": 1,
-            "review_threshold": 0.95,
-            "warnings": 0,
+        "proposed_schema": {
+            "fields": [
+                {
+                    "name": "employee_id",
+                    "dtype": "integer",
+                    "description": "The employee_id.",
+                    "sources": ["emp_no"],
+                },
+                {
+                    "name": "salary",
+                    "dtype": "integer",
+                    "description": "The salary.",
+                    "sources": ["monthly_pay"],
+                },
+            ],
         },
         "mappings": [
             {
@@ -162,6 +169,15 @@ def test_build_report_returns_structured_result() -> None:
                 "reason": "monthly_pay looks like salary.",
             },
         ],
+        "summary": {
+            "schema_fields": 2,
+            "source_columns": 2,
+            "mapped_columns": 2,
+            "high_confidence": 1,
+            "review_required": 1,
+            "review_threshold": 0.95,
+            "warnings": 0,
+        },
         "warnings": [],
         "preview": {
             "note": "Columns renamed, values unchanged.",
@@ -172,6 +188,7 @@ def test_build_report_returns_structured_result() -> None:
                 {"employee_id": "1002", "salary": "4100"},
             ],
         },
+        "model": "fake-model",
     }
 
 
@@ -186,6 +203,10 @@ def test_build_report_keeps_columns_that_map_to_the_same_target() -> None:
 
     report = build_report(TABLE, proposal, "fake-model")
 
+    assert report["proposed_schema"]["fields"][0]["sources"] == [
+        "emp_no",
+        "monthly_pay",
+    ]
     assert report["warnings"] == [
         "emp_no, monthly_pay all map to 'employee_id'.",
     ]
@@ -193,3 +214,20 @@ def test_build_report_keeps_columns_that_map_to_the_same_target() -> None:
         "employee_id (emp_no)": "1001",
         "employee_id (monthly_pay)": "3200",
     }
+
+
+def test_build_report_warns_about_unused_schema_fields() -> None:
+    proposal = build_proposal(
+        ["employee_id", "salary", "bonus"],
+        [
+            ("emp_no", "employee_id", 0.97),
+            ("monthly_pay", "salary", 0.97),
+        ],
+    )
+
+    report = build_report(TABLE, proposal, "fake-model")
+
+    assert report["proposed_schema"]["fields"][2]["sources"] == []
+    assert report["warnings"] == [
+        "Proposed field 'bonus' has no source column.",
+    ]

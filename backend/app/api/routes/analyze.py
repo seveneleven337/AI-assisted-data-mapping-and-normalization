@@ -1,8 +1,9 @@
 """
 API route for the analysis endpoint. It builds the prompt from the uploaded CSV,
-asks Gemini for a normalization proposal and returns it as a report: the
-proposed schema, the mappings with confidence and reasons, warnings and a
-preview. The prompt alone is available from the new /prompt.
+asks Gemini for a normalization proposal in one call and returns it as a
+report: the proposed schema first, then the mappings to it with confidence and
+reasons, warnings and a preview. If Gemini fails, the error response carries
+Gemini's own message. The prompt alone is available from the new /prompt.
 """
 
 
@@ -14,11 +15,7 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from app.api.pipeline import prepare_input
 from app.api.response import APIResponse
 from app.core.config import settings
-from app.genai.llm.gemini import (
-    GeminiClient,
-    LLMError,
-    LLMRateLimitError,
-)
+from app.genai.llm.gemini import GeminiClient, LLMError
 from app.postprocessing.report import build_report, format_report
 
 
@@ -59,18 +56,17 @@ async def analyze(
 
     try:
         proposal = await client.propose(prepared.prompt)
-    except LLMRateLimitError as exc:
-        raise HTTPException(
-            status_code=429,
-            detail=str(exc),
-        ) from exc
     except LLMError as exc:
-        # The technical details go to the server log, not to the user.
-        logger.warning("Gemini analysis failed: %s", exc)
+        # The full error goes to the server log. The user gets Gemini's own
+        # message, for example that the model is under high demand.
+        logger.warning(
+            "Gemini analysis failed: %s",
+            exc.__cause__ or exc,
+        )
 
         raise HTTPException(
-            status_code=502,
-            detail="The AI analysis failed. Try again in a moment.",
+            status_code=_error_status(exc),
+            detail=str(exc),
         ) from exc
 
     # Temporary: show the result in the server terminal until there is a
@@ -84,3 +80,13 @@ async def analyze(
         message="Normalization proposal created.",
         data=build_report(prepared.table, proposal, client.model),
     )
+
+
+def _error_status(exc: LLMError) -> int:
+    # Rate limits (429) and overload (503) keep Gemini's status code, so the
+    # UI knows waiting and trying again can help. Anything else is reported
+    # as 502, because the error is in the AI service, not in the upload.
+    if exc.code in {429, 503}:
+        return exc.code
+
+    return 502
