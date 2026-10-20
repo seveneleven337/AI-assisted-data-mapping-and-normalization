@@ -1,0 +1,8 @@
+source_field,ground_truth_schema_field,difficulty_category
+Employee_ID,employee_id,easy
+Full_Name,full_name,easy
+Role,job_title,easy
+Department,department,easy
+Salary,salary,easy
+Join_Date,hire_date,easy
+Status,employment_status,easy
