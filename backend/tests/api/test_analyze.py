@@ -109,14 +109,15 @@ def test_analyze_returns_report(
         "code": 200,
         "message": "Normalization proposal created.",
         "data": {
-            "model": "fake-model",
-            "summary": {
-                "source_columns": 2,
-                "mapped_columns": 1,
-                "high_confidence": 1,
-                "review_required": 0,
-                "review_threshold": 0.95,
-                "warnings": 1,
+            "proposed_schema": {
+                "fields": [
+                    {
+                        "name": "email",
+                        "dtype": "string",
+                        "description": "Email address of the employee.",
+                        "sources": ["email"],
+                    }
+                ],
             },
             "mappings": [
                 {
@@ -127,6 +128,15 @@ def test_analyze_returns_report(
                     "reason": "Values match the email pattern.",
                 }
             ],
+            "summary": {
+                "schema_fields": 1,
+                "source_columns": 2,
+                "mapped_columns": 1,
+                "high_confidence": 1,
+                "review_required": 0,
+                "review_threshold": 0.95,
+                "warnings": 1,
+            },
             "warnings": [
                 "'name' has no mapping and keeps its original name.",
             ],
@@ -138,8 +148,32 @@ def test_analyze_returns_report(
                     {"name": "Alice", "email": "alice@example.com"},
                 ],
             },
+            "model": "fake-model",
         },
     }
+
+
+def test_analyze_shows_proposed_schema_first(
+    fake_gemini: FakeGeminiClient,
+) -> None:
+    response = post_csv("email\nalice@example.com\n")
+
+    assert list(response.json()["data"]) == [
+        "proposed_schema",
+        "mappings",
+        "summary",
+        "warnings",
+        "preview",
+        "model",
+    ]
+
+
+def test_analyze_calls_gemini_once(
+    fake_gemini: FakeGeminiClient,
+) -> None:
+    post_csv("email\nalice@example.com\n")
+
+    assert len(fake_gemini.prompts) == 1
 
 
 def test_analyze_prints_report_to_terminal(
@@ -217,7 +251,43 @@ def test_analyze_returns_bad_gateway_on_llm_error(
     assert response.status_code == 502
     assert response.json() == error_body(
         502,
-        "The AI analysis failed. Try again in a moment.",
+        "Gemini returned an empty response.",
+    )
+
+
+def test_analyze_shows_gemini_message_when_overloaded(
+    fake_gemini: FakeGeminiClient,
+) -> None:
+    fake_gemini.error = LLMError(
+        "This model is currently experiencing high demand. Spikes in "
+        "demand are usually temporary. Please try again later.",
+        code=503,
+    )
+
+    response = post_csv("name\nAlice\n")
+
+    assert response.status_code == 503
+    assert response.json() == error_body(
+        503,
+        "This model is currently experiencing high demand. Spikes in "
+        "demand are usually temporary. Please try again later.",
+    )
+
+
+def test_analyze_reports_other_gemini_errors_as_bad_gateway(
+    fake_gemini: FakeGeminiClient,
+) -> None:
+    fake_gemini.error = LLMError(
+        "Request contains an invalid argument.",
+        code=400,
+    )
+
+    response = post_csv("name\nAlice\n")
+
+    assert response.status_code == 502
+    assert response.json() == error_body(
+        502,
+        "Request contains an invalid argument.",
     )
 
 
@@ -225,7 +295,8 @@ def test_analyze_returns_too_many_requests_on_rate_limit(
     fake_gemini: FakeGeminiClient,
 ) -> None:
     fake_gemini.error = LLMRateLimitError(
-        "Gemini rate limit reached. Try again later."
+        "Resource has been exhausted.",
+        code=429,
     )
 
     response = post_csv("name\nAlice\n")
@@ -233,7 +304,7 @@ def test_analyze_returns_too_many_requests_on_rate_limit(
     assert response.status_code == 429
     assert response.json() == error_body(
         429,
-        "Gemini rate limit reached. Try again later.",
+        "Resource has been exhausted.",
     )
 
 

@@ -8,9 +8,9 @@ class PromptBuilder:
     SYSTEM_PROMPT = """
 You are an AI data normalization assistant.
 
-Your task is to analyze a source table representation and propose
-a normalized schema and mappings between the source columns and the
-proposed normalized fields.
+Your task is to analyze a source table representation, first propose
+a normalized schema for it, and then map each source column to a field
+of that proposed schema.
 
 You must use all available evidence:
 - source column names

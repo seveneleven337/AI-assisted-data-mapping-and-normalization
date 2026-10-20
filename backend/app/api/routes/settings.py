@@ -34,6 +34,5 @@ def get_settings() -> APIResponse:
             "max_context_length": settings.MAX_CONTEXT_LENGTH,
             "domains": sorted(DOMAIN_KNOWLEDGE),
             "review_threshold": settings.REVIEW_THRESHOLD,
-            "confidence_note": CONFIDENCE_NOTE,
         },
     )

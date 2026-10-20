@@ -104,8 +104,37 @@ def test_propose_raises_on_api_error() -> None:
     )
     client = create_client(FakeModels(error=error))
 
-    with pytest.raises(LLMError, match="Gemini request failed"):
+    with pytest.raises(LLMError, match="^Internal error.$") as exc_info:
         asyncio.run(client.propose("test prompt"))
+
+    assert exc_info.value.code == 500
+
+
+def test_propose_keeps_gemini_message_when_overloaded() -> None:
+    error = errors.APIError(
+        code=503,
+        response_json={
+            "error": {
+                "code": 503,
+                "message": (
+                    "This model is currently experiencing high demand. "
+                    "Spikes in demand are usually temporary. Please try "
+                    "again later."
+                ),
+                "status": "UNAVAILABLE",
+            }
+        },
+    )
+    client = create_client(FakeModels(error=error))
+
+    with pytest.raises(LLMError) as exc_info:
+        asyncio.run(client.propose("test prompt"))
+
+    assert str(exc_info.value) == (
+        "This model is currently experiencing high demand. Spikes in "
+        "demand are usually temporary. Please try again later."
+    )
+    assert exc_info.value.code == 503
 
 
 def test_propose_raises_rate_limit_error_on_429() -> None:
@@ -120,8 +149,13 @@ def test_propose_raises_rate_limit_error_on_429() -> None:
     )
     client = create_client(FakeModels(error=error))
 
-    with pytest.raises(LLMRateLimitError, match="rate limit reached"):
+    with pytest.raises(
+        LLMRateLimitError,
+        match="^Resource has been exhausted.$",
+    ) as exc_info:
         asyncio.run(client.propose("test prompt"))
+
+    assert exc_info.value.code == 429
 
 
 def test_propose_raises_on_empty_response() -> None:
