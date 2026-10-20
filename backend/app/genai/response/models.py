@@ -39,5 +39,7 @@ class ColumnMapping(BaseModel):
 
 
 class NormalizationProposal(BaseModel):
+    # The schema is listed first, so Gemini writes the schema before the
+    # mappings and can map the columns to the fields it just proposed.
     normalized_schema: list[NormalizedField]
     mappings: list[ColumnMapping]
