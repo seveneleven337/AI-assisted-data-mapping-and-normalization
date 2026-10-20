@@ -80,8 +80,21 @@ Form fields:
 
 `/analyze` returns this report in `data`:
 
-- `proposed_schema.fields`: the normalized fields (`name`, `dtype`, `description`), each with the `sources` mapped to it.
-- `mappings`: one entry per source column with `source`, `target`, `confidence` (0–1), `status` and `reason`. A mapping below the review threshold (0.95) gets the status `review_required` instead of `high_confidence`.
+- `mappings`: one entry per source column, combining the mapping with the proposed schema field it maps to:
+
+  ```json
+  {
+    "source": "First_Name",
+    "target": "first_name",
+    "dtype": "string",
+    "confidence": 1,
+    "status": "high_confidence",
+    "description": "The first name of the employee.",
+    "reason": "Direct match for employee's first name."
+  }
+  ```
+
+  `confidence` is from 0 to 1. A mapping below the review threshold (0.95) gets the status `review_required` instead of `high_confidence`. If the target is not in the proposed schema, `dtype` and `description` are `null`.
 - `summary`: counts of schema fields, source and mapped columns, high-confidence mappings, mappings to review, and warnings.
 - `warnings`: for example unmapped columns, several columns mapped to the same field, or proposed fields with no source column.
 - `preview`: the first 10 rows with the columns renamed.

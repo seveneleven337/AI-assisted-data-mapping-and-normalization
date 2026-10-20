@@ -1,8 +1,9 @@
 """
 API route for the analysis endpoint. It builds the prompt from the uploaded CSV,
 asks Gemini for a normalization proposal in one call and returns it as a
-report: the proposed schema first, then the mappings to it with confidence and
-reasons, warnings and a preview. If Gemini fails, the error response carries
+report: the mappings combined with the proposed schema (dtype and description
+of each target field), with confidence and reasons, warnings and a preview.
+If Gemini fails, the error response carries
 Gemini's own message. The prompt alone is available from the new /prompt.
 """
 

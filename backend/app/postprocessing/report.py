@@ -3,9 +3,11 @@ Turns a normalization result into a report. `build_report` returns it as a
 dictionary for the API response, and `format_report` returns it as plain text
 so it can be printed in the terminal.
 
-The API report follows our design document: the proposed schema comes first
-(proposed_schema.fields), then the mappings to it (source, target, confidence
-and reason). A review status, summary, warnings and row preview are added.
+The API report combines the proposed schema with the mappings: each mapping
+(source, target, confidence and reason from the design document) also carries
+the dtype and description of its target field. A review status, summary,
+warnings and row preview are added. Fields that no column maps to are reported
+as warnings.
 
 The row preview only renames columns using the mappings. Values are shown
 unchanged, because value transformations are not part of the AI stage yet.
@@ -31,7 +33,6 @@ def build_report(
     model: str,
     max_rows: int = 10,
 ) -> dict[str, Any]:
-    sources_by_target = _sources_by_target(proposal)
     warnings = _find_warnings(table, proposal)
     preview_columns = _preview_columns(table, proposal)
     preview_rows = table.rows[:max_rows]
@@ -41,16 +42,29 @@ def build_report(
         for mapping in proposal.mappings
     }
 
-    mappings = [
-        {
-            "source": mapping.source_column,
-            "target": mapping.target_field,
-            "confidence": mapping.confidence,
-            "status": _review_status(mapping.confidence),
-            "reason": mapping.reason,
-        }
-        for mapping in proposal.mappings
-    ]
+    fields_by_name = {
+        field.name: field
+        for field in proposal.normalized_schema
+    }
+
+    mappings = []
+
+    for mapping in proposal.mappings:
+        # A target outside the proposed schema has no dtype or description.
+        # It is null here and reported as a warning.
+        field = fields_by_name.get(mapping.target_field)
+
+        mappings.append(
+            {
+                "source": mapping.source_column,
+                "target": mapping.target_field,
+                "dtype": field.dtype if field else None,
+                "confidence": mapping.confidence,
+                "status": _review_status(mapping.confidence),
+                "description": field.description if field else None,
+                "reason": mapping.reason,
+            }
+        )
 
     review_required = sum(
         mapping["status"] == REVIEW_REQUIRED
@@ -58,17 +72,6 @@ def build_report(
     )
 
     return {
-        "proposed_schema": {
-            "fields": [
-                {
-                    "name": field.name,
-                    "dtype": field.dtype,
-                    "description": field.description,
-                    "sources": sources_by_target.get(field.name, []),
-                }
-                for field in proposal.normalized_schema
-            ],
-        },
         "mappings": mappings,
         "summary": {
             "schema_fields": len(proposal.normalized_schema),
