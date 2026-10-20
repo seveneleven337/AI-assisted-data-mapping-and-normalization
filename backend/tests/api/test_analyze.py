@@ -109,22 +109,14 @@ def test_analyze_returns_report(
         "code": 200,
         "message": "Normalization proposal created.",
         "data": {
-            "proposed_schema": {
-                "fields": [
-                    {
-                        "name": "email",
-                        "dtype": "string",
-                        "description": "Email address of the employee.",
-                        "sources": ["email"],
-                    }
-                ],
-            },
             "mappings": [
                 {
                     "source": "email",
                     "target": "email",
+                    "dtype": "string",
                     "confidence": 0.95,
                     "status": "high_confidence",
+                    "description": "Email address of the employee.",
                     "reason": "Values match the email pattern.",
                 }
             ],
@@ -153,13 +145,12 @@ def test_analyze_returns_report(
     }
 
 
-def test_analyze_shows_proposed_schema_first(
+def test_analyze_shows_mappings_first(
     fake_gemini: FakeGeminiClient,
 ) -> None:
     response = post_csv("email\nalice@example.com\n")
 
     assert list(response.json()["data"]) == [
-        "proposed_schema",
         "mappings",
         "summary",
         "warnings",
