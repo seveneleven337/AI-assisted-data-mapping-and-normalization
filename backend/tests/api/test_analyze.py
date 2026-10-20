@@ -3,6 +3,7 @@ from collections.abc import Iterator
 import pytest
 from fastapi.testclient import TestClient
 
+from app.api.routes import analyze as analyze_route
 from app.api.routes.analyze import get_gemini_client
 from app.core.config import settings
 from app.genai.llm.gemini import LLMError, LLMRateLimitError
@@ -85,6 +86,14 @@ def post_csv(
     )
 
 
+def use_fake_clock(
+    monkeypatch: pytest.MonkeyPatch,
+    *seconds: float,
+) -> None:
+    clock = iter(seconds)
+    monkeypatch.setattr(analyze_route, "perf_counter", lambda: next(clock))
+
+
 def error_body(code: int, message: str) -> dict[str, object]:
     return {
         "status": False,
@@ -96,7 +105,11 @@ def error_body(code: int, message: str) -> dict[str, object]:
 
 def test_analyze_returns_report(
     fake_gemini: FakeGeminiClient,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    # Start, prompt sent, answer received.
+    use_fake_clock(monkeypatch, 1.0, 1.05, 2.25)
+
     response = post_csv(
         "name,email\n"
         "Alice,alice@example.com\n",
@@ -141,11 +154,15 @@ def test_analyze_returns_report(
                 ],
             },
             "model": "fake-model",
+            "time": {
+                "preprocessing_ms": 50,
+                "gemini_ms": 1200,
+            },
         },
     }
 
 
-def test_analyze_shows_mappings_first(
+def test_analyze_shows_mappings_first_and_time_last(
     fake_gemini: FakeGeminiClient,
 ) -> None:
     response = post_csv("email\nalice@example.com\n")
@@ -156,7 +173,22 @@ def test_analyze_shows_mappings_first(
         "warnings",
         "preview",
         "model",
+        "time",
     ]
+
+
+def test_analyze_measures_real_time_in_whole_ms(
+    fake_gemini: FakeGeminiClient,
+) -> None:
+    response = post_csv("email\nalice@example.com\n")
+
+    time = response.json()["data"]["time"]
+
+    assert list(time) == ["preprocessing_ms", "gemini_ms"]
+    assert all(
+        isinstance(value, int) and value >= 0
+        for value in time.values()
+    )
 
 
 def test_analyze_calls_gemini_once(

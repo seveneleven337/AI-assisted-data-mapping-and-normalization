@@ -99,6 +99,7 @@ Form fields:
 - `warnings`: for example unmapped columns, several columns mapped to the same field, or proposed fields with no source column.
 - `preview`: the first 10 rows with the columns renamed.
 - `model`: the Gemini model that was used.
+- `time`: how long the request took, in whole milliseconds. `preprocessing_ms` runs from reading the CSV to the finished prompt, and `gemini_ms` runs from sending the prompt to Gemini until its answer is parsed.
 
 Confidence is the AI's own estimate, not a calibrated probability. A confidence of 0.95 does not mean the mapping is correct 95% of the time.
 

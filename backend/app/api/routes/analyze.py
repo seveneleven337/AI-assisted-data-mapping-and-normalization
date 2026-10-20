@@ -3,13 +3,15 @@ API route for the analysis endpoint. It builds the prompt from the uploaded CSV,
 asks Gemini for a normalization proposal in one call and returns it as a
 report: the mappings combined with the proposed schema (dtype and description
 of each target field), with confidence and reasons, warnings and a preview.
-If Gemini fails, the error response carries
+The report ends with the time spent on preprocessing and on waiting for
+Gemini, in milliseconds. If Gemini fails, the error response carries
 Gemini's own message. The prompt alone is available from the new /prompt.
 """
 
 
 import logging
 from functools import lru_cache
+from time import perf_counter
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 
@@ -53,7 +55,9 @@ async def analyze(
     ),
     client: GeminiClient = Depends(get_gemini_client),
 ) -> APIResponse:
+    started = perf_counter()
     prepared = await prepare_input(file, domain, context)
+    prompt_sent = perf_counter()
 
     try:
         proposal = await client.propose(prepared.prompt)
@@ -70,6 +74,8 @@ async def analyze(
             detail=str(exc),
         ) from exc
 
+    answered = perf_counter()
+
     # Temporary: show the result in the server terminal until there is a
     # proper output. flush=True so it appears in docker logs right away.
     print(
@@ -77,10 +83,23 @@ async def analyze(
         flush=True,
     )
 
+    report = build_report(prepared.table, proposal, client.model)
+
+    # Preprocessing covers reading the CSV up to the finished prompt. The
+    # Gemini time runs from sending the prompt until the answer is parsed.
+    report["time"] = {
+        "preprocessing_ms": _elapsed_ms(started, prompt_sent),
+        "gemini_ms": _elapsed_ms(prompt_sent, answered),
+    }
+
     return APIResponse.success(
         message="Normalization proposal created.",
-        data=build_report(prepared.table, proposal, client.model),
+        data=report,
     )
+
+
+def _elapsed_ms(start: float, end: float) -> int:
+    return round((end - start) * 1000)
 
 
 def _error_status(exc: LLMError) -> int:
