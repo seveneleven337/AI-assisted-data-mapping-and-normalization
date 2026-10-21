@@ -1,0 +1,226 @@
+{
+  "status": true,
+  "code": 200,
+  "message": "Normalization proposal created.",
+  "data": {
+    "proposed_schema": {
+      "fields": [
+        {
+          "name": "employee_id",
+          "dtype": "string",
+          "description": "Unique identifier for the employee.",
+          "sources": [
+            "Employee_ID"
+          ]
+        },
+        {
+          "name": "full_name",
+          "dtype": "string",
+          "description": "Full name of the employee.",
+          "sources": [
+            "Full_Name"
+          ]
+        },
+        {
+          "name": "role",
+          "dtype": "string",
+          "description": "Job title or role within the organization.",
+          "sources": [
+            "Role"
+          ]
+        },
+        {
+          "name": "department",
+          "dtype": "string",
+          "description": "Department or organizational unit the employee belongs to.",
+          "sources": [
+            "Department"
+          ]
+        },
+        {
+          "name": "salary",
+          "dtype": "float",
+          "description": "Compensation or salary amount of the employee.",
+          "sources": [
+            "Salary"
+          ]
+        },
+        {
+          "name": "join_date",
+          "dtype": "date",
+          "description": "Date when the employee started employment.",
+          "sources": [
+            "Join_Date"
+          ]
+        },
+        {
+          "name": "status",
+          "dtype": "string",
+          "description": "Current employment status of the employee.",
+          "sources": [
+            "Status"
+          ]
+        }
+      ]
+    },
+    "mappings": [
+      {
+        "source": "Employee_ID",
+        "target": "employee_id",
+        "confidence": 0.98,
+        "status": "high_confidence",
+        "reason": "Direct match for unique employee identifier."
+      },
+      {
+        "source": "Full_Name",
+        "target": "full_name",
+        "confidence": 0.98,
+        "status": "high_confidence",
+        "reason": "Direct match containing employee personal names."
+      },
+      {
+        "source": "Role",
+        "target": "role",
+        "confidence": 0.98,
+        "status": "high_confidence",
+        "reason": "Direct match containing job positions and titles."
+      },
+      {
+        "source": "Department",
+        "target": "department",
+        "confidence": 0.98,
+        "status": "high_confidence",
+        "reason": "Direct match containing business department names."
+      },
+      {
+        "source": "Salary",
+        "target": "salary",
+        "confidence": 0.95,
+        "status": "high_confidence",
+        "reason": "Represents employee compensation values."
+      },
+      {
+        "source": "Join_Date",
+        "target": "join_date",
+        "confidence": 0.98,
+        "status": "high_confidence",
+        "reason": "Represents employment start dates formatted as calendar dates."
+      },
+      {
+        "source": "Status",
+        "target": "status",
+        "confidence": 0.98,
+        "status": "high_confidence",
+        "reason": "Represents employment status categories such as Active or On Leave."
+      }
+    ],
+    "summary": {
+      "schema_fields": 7,
+      "source_columns": 7,
+      "mapped_columns": 7,
+      "high_confidence": 7,
+      "review_required": 0,
+      "review_threshold": 0.95,
+      "warnings": 0
+    },
+    "warnings": [],
+    "preview": {
+      "note": "Columns renamed, values unchanged.",
+      "rows_shown": 10,
+      "rows_total": 108,
+      "rows": [
+        {
+          "employee_id": "1049",
+          "full_name": " MEIKÄLÄINEN MATTI 49 ",
+          "role": "DATA SCIENTIST",
+          "department": "hr",
+          "salary": "-500",
+          "join_date": "",
+          "status": "On Leave"
+        },
+        {
+          "employee_id": "1014",
+          "full_name": "Matti Meikäläinen 14",
+          "role": "ACCOUNTANT",
+          "department": "R&D",
+          "salary": "9999999",
+          "join_date": "22/05/2024",
+          "status": "Active"
+        },
+        {
+          "employee_id": "1034",
+          "full_name": "",
+          "role": "product manager",
+          "department": "finance ",
+          "salary": "6012 EUR",
+          "join_date": "01/02/24",
+          "status": "Current"
+        },
+        {
+          "employee_id": "1070",
+          "full_name": "",
+          "role": "HR SPECIALIST",
+          "department": "FINANCE",
+          "salary": "N/A",
+          "join_date": "23/05/2024",
+          "status": "On Leave"
+        },
+        {
+          "employee_id": "N/A",
+          "full_name": "M. MEIKÄLÄINEN 68",
+          "role": "SOFTWARE ENGINEER",
+          "department": "N/A",
+          "salary": "4153 EUR",
+          "join_date": "31/02/2024",
+          "status": "TERMINATED"
+        },
+        {
+          "employee_id": " 1035 ",
+          "full_name": "MEIKÄLÄINEN MATTI 35",
+          "role": "HR-SPECIALIST",
+          "department": "product",
+          "salary": "5127 EUR - 5127 EUR",
+          "join_date": "15/05/2024",
+          "status": "LOA"
+        },
+        {
+          "employee_id": "N/A",
+          "full_name": "M. MEIKÄLÄINEN 68",
+          "role": "SOFTWARE ENGINEER",
+          "department": "N/A",
+          "salary": "4153 EUR",
+          "join_date": "31/02/2024",
+          "status": "TERMINATED"
+        },
+        {
+          "employee_id": "1076",
+          "full_name": "Matti Meikäläinen 76",
+          "role": "PRODUCT MANAGER",
+          "department": "product",
+          "salary": "6768 EURk",
+          "join_date": "23/05/2024",
+          "status": "0"
+        },
+        {
+          "employee_id": "1080",
+          "full_name": "M. Meikäläinen 80",
+          "role": "FINANCIAL ANALYST",
+          "department": "hr",
+          "salary": "unknown",
+          "join_date": "27/05/2024",
+          "status": "Left"
+        },
+        {
+          "employee_id": "emp-1009",
+          "full_name": "MEIKÄLÄINEN MATTI 9",
+          "role": "FINANCIAL-ANALYST",
+          "department": "N/A",
+          "salary": "6648 EUR",
+          "join_date": "20/05/2024",
+          "status": "Active"
+        }
+      ]
+    },
+    "model": "gemini-3.8-flash"
+  }
+}

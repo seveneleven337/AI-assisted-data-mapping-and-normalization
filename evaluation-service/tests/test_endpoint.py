@@ -14,16 +14,15 @@ MIXED_MAPPINGS = [
 ]
 
 
-def make_payload(mappings=None, **overrides):
-    payload = {
-        "dataset_id": "hr_001",
-        "model": "test-model",
-        "domain": "hr",
-        "dataset_metadata": {"rows": 100, "columns": 7, "category": "hr"},
-        "mappings": MIXED_MAPPINGS if mappings is None else mappings,
+def make_payload(mappings=None):
+    return {
+        "status": True,
+        "code": 200,
+        "data": {
+            "model": "test-model",
+            "mappings": MIXED_MAPPINGS if mappings is None else mappings,
+        },
     }
-    payload.update(overrides)
-    return payload
 
 
 def test_health():
@@ -42,22 +41,13 @@ def test_each_metric_is_wired_to_the_right_key():
     assert m["human_review_rate"] == pytest.approx(1 / 3)
 
 
-def test_response_echoes_request_identifiers():
+def test_response_matches_contract():
     body = client.post("/evaluate", json=make_payload()).json()
-    assert body["dataset_id"] == "hr_001"
     assert body["model"] == "test-model"
-    assert body["domain"] == "hr"
+    assert set(body) == {"model", "mapping_metrics"}
     assert set(body["mapping_metrics"]) == {
         "mapping_accuracy", "coverage", "high_confidence_accuracy", "human_review_rate",
-    }
-
-
-def test_optional_fields_can_be_omitted():
-    payload = make_payload()
-    del payload["domain"]
-    r = client.post("/evaluate", json=payload)
-    assert r.status_code == 200
-    assert r.json()["domain"] is None
+        }
 
 
 def test_undefined_metrics_are_serialized_as_null():
@@ -66,14 +56,14 @@ def test_undefined_metrics_are_serialized_as_null():
     assert m["human_review_rate"] is None
 
 
-def test_unknown_dataset_returns_404():
-    assert client.post("/evaluate", json=make_payload(dataset_id="does_not_exist")).status_code == 404
+def test_missing_data_returns_422():
+    assert client.post("/evaluate", json={"status": True}).status_code == 422
 
 
-@pytest.mark.parametrize("missing_field", ["dataset_id", "model", "dataset_metadata", "mappings"])
-def test_missing_required_field_returns_422(missing_field):
+@pytest.mark.parametrize("field", ["model", "mappings"])
+def test_missing_data_field_returns_422(field):
     payload = make_payload()
-    del payload[missing_field]
+    del payload["data"][field]
     assert client.post("/evaluate", json=payload).status_code == 422
 
 
