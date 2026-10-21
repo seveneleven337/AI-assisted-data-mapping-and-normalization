@@ -1,10 +1,5 @@
 from pydantic import BaseModel, Field
 
-class DatasetMetadata(BaseModel):
-    rows: int
-    columns: int
-    category: str
-
 class GroundTruthItem(BaseModel):
     source_field: str
     ground_truth_schema_field: str
@@ -16,20 +11,19 @@ class Mapping(BaseModel):
     confidence: float = Field(ge=0.0, le=1.0)
     reason: str | None = None
 
-class ProposedField(BaseModel):
-    name: str
-    description: str | None = None
+class MappingMetrics(BaseModel):
+    mapping_accuracy: float | None
+    coverage: float | None
+    high_confidence_accuracy: float | None
+    human_review_rate: float | None
 
-class Timing(BaseModel):
-    dataset_processing_ms: int | None = None
-    schema_generation_ms: int | None = None
-    mapping_generation_ms: int | None = None
-
-class EvaluationRequest(BaseModel):
-    dataset_id: str
+class EvaluationResponse(BaseModel):
     model: str
-    domain: str | None = None
-    dataset_metadata: DatasetMetadata
-    proposed_schema: list[ProposedField] | None = None
+    mapping_metrics: MappingMetrics
+
+class BackendData(BaseModel):
+    model: str
     mappings: list[Mapping]
-    timing: Timing | None = None
+
+class BackendResponse(BaseModel):
+    data: BackendData

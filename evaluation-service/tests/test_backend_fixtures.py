@@ -5,7 +5,6 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.main import app
-from app.services.backend_adapter import to_evaluation_request
 
 client = TestClient(app)
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
@@ -13,8 +12,7 @@ FIXTURES = Path(__file__).resolve().parent / "fixtures"
 
 def run(filename):
     backend = json.loads((FIXTURES / filename).read_text(encoding="utf-8"))
-    req = to_evaluation_request(backend, dataset_id="hr_001", domain="hr")
-    r = client.post("/evaluate", json=req.model_dump())
+    r = client.post("/evaluate", json=backend)
     assert r.status_code == 200
     return r.json()["mapping_metrics"]
 
