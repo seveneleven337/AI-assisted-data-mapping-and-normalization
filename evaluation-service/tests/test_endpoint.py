@@ -77,7 +77,7 @@ def test_mapping_results_in_response():
     assert len(results) == 3
     assert results[1]["source"] == "Full_Name"
     assert results[1]["correct"] is False
-    assert results[1]["expected"] == ["full_name"]
+    assert results[1]["expected"] == ["employee_name", "full_name"]
     assert results[2]["needs_review"] is True      # Salary at 0.90
 
 

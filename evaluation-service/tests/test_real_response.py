@@ -46,12 +46,35 @@ def test_real_response_envelope_is_parsed():
 
 @pytest.mark.parametrize(
     "source,target",
-    [("Role", "job_title"), ("Join_Date", "hire_date"), ("Status", "employment_status")],
+    [
+        ("Employee_ID", "employee_number"),
+        ("Full_Name", "employee_name"),
+        ("Role", "job_title"), ("Role", "job_role"), ("Role", "position"),
+        ("Department", "department_name"),
+        ("Salary", "wage"), ("Salary", "pay"),
+        ("Join_Date", "hire_date"), ("Join_Date", "start_date"),
+        ("Status", "employment_status"),
+    ],
 )
-def test_both_accepted_names_are_correct(source, target):
+def test_every_accepted_name_is_correct(source, target):
     backend = copy.deepcopy(load_real())
     set_target(backend, source, target)
     assert evaluate(backend)["mapping_accuracy"] == 1.0
+
+
+@pytest.mark.parametrize(
+    "source,target",
+    [
+        ("Employee_ID", "id"),            # too generic
+        ("Full_Name", "name"),            # could mean first name only
+        ("Salary", "monthly_salary"),     # claims a period the data doesn't state
+        ("Role", "Role"),                 # wrong case: matching is case-sensitive
+    ],
+)
+def test_names_outside_the_list_are_wrong(source, target):
+    backend = copy.deepcopy(load_real())
+    set_target(backend, source, target)
+    assert evaluate(backend)["mapping_accuracy"] == pytest.approx(6 / 7)
 
 
 def test_unlisted_name_is_wrong():
@@ -85,7 +108,7 @@ def test_real_response_results():
     assert all(r["correct"] for r in results)
     role = next(r for r in results if r["source"] == "Role")
     assert role["target"] == "role"
-    assert role["expected"] == ["job_title", "role"]
+    assert role["expected"] == ["job_role", "job_title", "position", "role"]
     assert role["difficulty_category"] == "synonym"
 
 
