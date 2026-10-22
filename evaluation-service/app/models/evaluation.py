@@ -1,5 +1,10 @@
 from pydantic import BaseModel, Field
 
+class CategoryAccuracy(BaseModel):
+    accuracy: float | None   # None when the AI mapped nothing in this category
+    correct: int
+    total: int
+
 class GroundTruthItem(BaseModel):
     source_field: str
     ground_truth_schema_field: str
@@ -30,6 +35,7 @@ class MappingResult(BaseModel):
 class EvaluationResponse(BaseModel):
     model: str
     mapping_metrics: MappingMetrics
+    category_accuracy: dict[str, CategoryAccuracy]
     mapping_results: list[MappingResult]
     unmapped_sources: list[str]
 
