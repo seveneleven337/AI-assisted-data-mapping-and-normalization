@@ -44,10 +44,10 @@ def test_each_metric_is_wired_to_the_right_key():
 def test_response_matches_contract():
     body = client.post("/evaluate", json=make_payload()).json()
     assert body["model"] == "test-model"
-    assert set(body) == {"model", "mapping_metrics"}
+    assert set(body) == {"model", "mapping_metrics", "mapping_results", "unmapped_sources"}
     assert set(body["mapping_metrics"]) == {
         "mapping_accuracy", "coverage", "high_confidence_accuracy", "human_review_rate",
-        }
+    }
 
 
 def test_undefined_metrics_are_serialized_as_null():
@@ -70,3 +70,32 @@ def test_missing_data_field_returns_422(field):
 def test_confidence_out_of_range_returns_422():
     bad = [{"source": "Employee_ID", "target": "employee_id", "confidence": 1.5}]
     assert client.post("/evaluate", json=make_payload(mappings=bad)).status_code == 422
+
+
+def test_mapping_results_in_response():
+    results = client.post("/evaluate", json=make_payload()).json()["mapping_results"]
+    assert len(results) == 3
+    assert results[1]["source"] == "Full_Name"
+    assert results[1]["correct"] is False
+    assert results[1]["expected"] == ["full_name"]
+    assert results[2]["needs_review"] is True      # Salary at 0.90
+
+
+def test_results_agree_with_metrics():
+    body = client.post("/evaluate", json=make_payload()).json()
+    results = body["mapping_results"]
+    accuracy = sum(r["correct"] for r in results) / len(results)
+    review = sum(r["needs_review"] for r in results) / len(results)
+    assert accuracy == pytest.approx(body["mapping_metrics"]["mapping_accuracy"])
+    assert review == pytest.approx(body["mapping_metrics"]["human_review_rate"])
+
+
+def test_unmapped_sources_in_response():
+    body = client.post("/evaluate", json=make_payload()).json()
+    # MIXED_MAPPINGS covers 3 of the 7 benchmark columns
+    assert body["unmapped_sources"] == ["Role", "Department", "Join_Date", "Status"]
+
+
+def test_unmapped_agrees_with_coverage():
+    body = client.post("/evaluate", json=make_payload()).json()
+    assert 1 - len(body["unmapped_sources"]) / 7 == pytest.approx(body["mapping_metrics"]["coverage"])

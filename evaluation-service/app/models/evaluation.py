@@ -17,9 +17,21 @@ class MappingMetrics(BaseModel):
     high_confidence_accuracy: float | None
     human_review_rate: float | None
 
+class MappingResult(BaseModel):
+    source: str
+    target: str
+    expected: list[str] | None
+    correct: bool
+    confidence: float
+    needs_review: bool
+    difficulty_category: str | None
+    reason: str | None = None
+
 class EvaluationResponse(BaseModel):
     model: str
     mapping_metrics: MappingMetrics
+    mapping_results: list[MappingResult]
+    unmapped_sources: list[str]
 
 class BackendData(BaseModel):
     model: str
