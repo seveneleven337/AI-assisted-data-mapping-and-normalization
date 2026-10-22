@@ -77,3 +77,25 @@ def test_ignored_backend_fields_do_not_affect_scores():
     for m in backend["data"]["mappings"]:
         m["status"] = "needs_review"
     assert evaluate(backend)["human_review_rate"] == 0.0
+
+
+def test_real_response_results():
+    results = client.post("/evaluate", json=load_real()).json()["mapping_results"]
+    assert len(results) == 7
+    assert all(r["correct"] for r in results)
+    role = next(r for r in results if r["source"] == "Role")
+    assert role["target"] == "role"
+    assert role["expected"] == ["job_title", "role"]
+    assert role["difficulty_category"] == "synonym"
+
+
+def test_real_response_has_no_unmapped_sources():
+    assert client.post("/evaluate", json=load_real()).json()["unmapped_sources"] == []
+
+
+def test_dropped_mapping_is_reported_unmapped():
+    backend = copy.deepcopy(load_real())
+    backend["data"]["mappings"] = [x for x in backend["data"]["mappings"] if x["source"] != "Salary"]
+    body = client.post("/evaluate", json=backend).json()
+    assert body["unmapped_sources"] == ["Salary"]
+    assert body["mapping_metrics"]["coverage"] == pytest.approx(6 / 7)

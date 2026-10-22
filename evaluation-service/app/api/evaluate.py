@@ -1,12 +1,14 @@
 from fastapi import APIRouter
 
 from app.models.evaluation import BackendResponse, EvaluationResponse, MappingMetrics
-from app.services.common import build_truth
+from app.services.common import build_truth, build_categories
 from app.services.coverage import calculate_coverage
 from app.services.ground_truth import load_ground_truth
 from app.services.high_confidence_accuracy import calculate_high_confidence_accuracy
 from app.services.human_review import calculate_review_rate
 from app.services.mapping_accuracy import calculate_mapping_accuracy
+from app.services.mapping_results import build_mapping_results
+from app.services.unmapped_sources import find_unmapped_sources
 
 router = APIRouter()
 
@@ -14,7 +16,8 @@ router = APIRouter()
 @router.post("/evaluate", tags=["Evaluation"], response_model=EvaluationResponse)
 def evaluate(backend: BackendResponse) -> EvaluationResponse:
     mappings = backend.data.mappings
-    truth = build_truth(load_ground_truth())
+    items = load_ground_truth()
+    truth = build_truth(items)
     return EvaluationResponse(
         model=backend.data.model,
         mapping_metrics=MappingMetrics(
@@ -23,4 +26,6 @@ def evaluate(backend: BackendResponse) -> EvaluationResponse:
             high_confidence_accuracy=calculate_high_confidence_accuracy(mappings, truth),
             human_review_rate=calculate_review_rate(mappings),
         ),
+        mapping_results=build_mapping_results(mappings, truth, build_categories(items)),
+        unmapped_sources=find_unmapped_sources(mappings, truth),
     )
