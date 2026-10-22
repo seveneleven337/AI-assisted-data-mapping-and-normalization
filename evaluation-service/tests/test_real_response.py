@@ -99,3 +99,17 @@ def test_dropped_mapping_is_reported_unmapped():
     body = client.post("/evaluate", json=backend).json()
     assert body["unmapped_sources"] == ["Salary"]
     assert body["mapping_metrics"]["coverage"] == pytest.approx(6 / 7)
+
+
+def test_real_response_category_accuracy():
+    ca = client.post("/evaluate", json=load_real()).json()["category_accuracy"]
+    assert ca["easy"]["correct"] == 4 and ca["easy"]["total"] == 4
+    assert ca["synonym"]["correct"] == 3 and ca["synonym"]["total"] == 3
+
+
+def test_synonym_failure_is_isolated():
+    backend = copy.deepcopy(load_real())
+    set_target(backend, "Role", "occupation")
+    ca = client.post("/evaluate", json=backend).json()["category_accuracy"]
+    assert ca["easy"]["accuracy"] == 1.0
+    assert ca["synonym"]["accuracy"] == pytest.approx(2 / 3)

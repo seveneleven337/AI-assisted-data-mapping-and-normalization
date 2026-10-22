@@ -44,7 +44,7 @@ def test_each_metric_is_wired_to_the_right_key():
 def test_response_matches_contract():
     body = client.post("/evaluate", json=make_payload()).json()
     assert body["model"] == "test-model"
-    assert set(body) == {"model", "mapping_metrics", "mapping_results", "unmapped_sources"}
+    assert set(body) == {"model", "mapping_metrics", "category_accuracy", "mapping_results", "unmapped_sources"}
     assert set(body["mapping_metrics"]) == {
         "mapping_accuracy", "coverage", "high_confidence_accuracy", "human_review_rate",
     }
@@ -99,3 +99,17 @@ def test_unmapped_sources_in_response():
 def test_unmapped_agrees_with_coverage():
     body = client.post("/evaluate", json=make_payload()).json()
     assert 1 - len(body["unmapped_sources"]) / 7 == pytest.approx(body["mapping_metrics"]["coverage"])
+
+
+def test_category_accuracy_in_response():
+    ca = client.post("/evaluate", json=make_payload()).json()["category_accuracy"]
+    # MIXED_MAPPINGS: Employee_ID ok, Full_Name wrong, Salary ok. All three are "easy"
+    assert ca["easy"] == {"accuracy": pytest.approx(2 / 3), "correct": 2, "total": 3}
+    assert ca["synonym"] == {"accuracy": None, "correct": 0, "total": 0}
+
+
+def test_category_totals_agree_with_overall_accuracy():
+    body = client.post("/evaluate", json=make_payload()).json()
+    correct = sum(c["correct"] for c in body["category_accuracy"].values())
+    total = sum(c["total"] for c in body["category_accuracy"].values())
+    assert correct / total == pytest.approx(body["mapping_metrics"]["mapping_accuracy"])

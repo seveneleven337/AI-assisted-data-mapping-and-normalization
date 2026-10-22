@@ -1,5 +1,7 @@
 from app.models.evaluation import Mapping
 
+CATEGORIES = {"emp_no": "easy", "mail_address": "easy", "monthly_pay": "synonym"}
+
 TRUTH = {
     "emp_no": {"employee_id"},
     "mail_address": {"email"},
