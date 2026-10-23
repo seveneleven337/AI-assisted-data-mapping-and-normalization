@@ -18,6 +18,7 @@ VALID_RESPONSE = {
         {
             "name": "email",
             "dtype": "string",
+            "text_case": "lower",
             "description": "Email address of the employee.",
         }
     ],
@@ -172,6 +173,34 @@ def test_propose_raises_on_response_outside_schema() -> None:
             {
                 **VALID_RESPONSE["mappings"][0],
                 "confidence": 1.5,
+            }
+        ],
+    }
+    client = create_client(
+        FakeModels(text=json.dumps(invalid_response))
+    )
+
+    with pytest.raises(LLMError, match="response schema"):
+        asyncio.run(client.propose("test prompt"))
+
+
+@pytest.mark.parametrize(
+    ("key", "value"),
+    [
+        ("dtype", "currency"),
+        ("text_case", "sentence"),
+    ],
+)
+def test_propose_raises_on_values_the_backend_cannot_apply(
+    key: str,
+    value: str,
+) -> None:
+    invalid_response = {
+        **VALID_RESPONSE,
+        "normalized_schema": [
+            {
+                **VALID_RESPONSE["normalized_schema"][0],
+                key: value,
             }
         ],
     }

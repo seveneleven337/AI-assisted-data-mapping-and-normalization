@@ -1,5 +1,3 @@
-import json
-
 from fastapi.testclient import TestClient
 
 from app.main import app
@@ -8,43 +6,20 @@ from app.main import app
 client = TestClient(app)
 
 
-CSV_CONTENT = (
-    "emp_no,monthly_pay,notes\n"
-    "1001,3200,first\n"
-    "1002,4100,second\n"
-)
+# The shape of data.normalized in the /analyze response.
+NORMALIZED = {
+    "columns": ["employee_id", "salary", "salary_currency"],
+    "rows": [
+        {"employee_id": "1001", "salary": "3200", "salary_currency": "EUR"},
+        {"employee_id": "1002", "salary": "4100", "salary_currency": ""},
+    ],
+}
 
 
-def post_normalize(
-    mappings: object,
-    csv_content: str = CSV_CONTENT,
-    filename: str = "employees.csv",
-):
-    return client.post(
+def test_normalize_returns_csv_download() -> None:
+    response = client.post(
         "/normalize",
-        files={
-            "file": (
-                filename,
-                csv_content,
-                "text/csv",
-            )
-        },
-        data={
-            "mappings": (
-                mappings
-                if isinstance(mappings, str)
-                else json.dumps(mappings)
-            ),
-        },
-    )
-
-
-def test_normalize_returns_csv_with_renamed_columns() -> None:
-    response = post_normalize(
-        [
-            {"source": "emp_no", "target": "employee_id"},
-            {"source": "monthly_pay", "target": "salary"},
-        ]
+        json={**NORMALIZED, "filename": "employees.csv"},
     )
 
     assert response.status_code == 200
@@ -53,41 +28,36 @@ def test_normalize_returns_csv_with_renamed_columns() -> None:
         'attachment; filename="employees_normalized.csv"'
     )
     assert response.text == (
-        "employee_id,salary,notes\r\n"
-        "1001,3200,first\r\n"
-        "1002,4100,second\r\n"
+        "employee_id,salary,salary_currency\r\n"
+        "1001,3200,EUR\r\n"
+        "1002,4100,\r\n"
     )
 
 
-def test_normalize_accepts_mappings_from_analyze() -> None:
-    # The mappings from /analyze have extra fields, which are ignored.
-    response = post_normalize(
-        [
-            {
-                "source": "emp_no",
-                "target": "employee_id",
-                "confidence": 0.97,
-                "status": "high_confidence",
-                "reason": "Looks like an employee number.",
-            },
-            {
-                "source": "bonus",
-                "target": "bonus",
-                "confidence": 0.40,
-                "status": "review_required",
-                "reason": "Not a column in the CSV.",
-            },
-        ]
+def test_normalize_does_not_change_values() -> None:
+    response = client.post(
+        "/normalize",
+        json={
+            "columns": ["job_title"],
+            "rows": [{"job_title": "FINANCIAL ANALYST"}],
+        },
     )
 
-    assert response.status_code == 200
-    assert response.text.splitlines()[0] == "employee_id,monthly_pay,notes"
+    assert response.text.splitlines()[1] == "FINANCIAL ANALYST"
+
+
+def test_normalize_names_download_without_filename() -> None:
+    response = client.post("/normalize", json=NORMALIZED)
+
+    assert response.headers["content-disposition"] == (
+        'attachment; filename="data_normalized.csv"'
+    )
 
 
 def test_normalize_uses_safe_download_name() -> None:
-    response = post_normalize(
-        [],
-        filename="hr data (2).csv",
+    response = client.post(
+        "/normalize",
+        json={**NORMALIZED, "filename": "hr data (2).csv"},
     )
 
     assert response.headers["content-disposition"] == (
@@ -95,43 +65,43 @@ def test_normalize_uses_safe_download_name() -> None:
     )
 
 
-def test_normalize_rejects_invalid_mappings() -> None:
-    response = post_normalize([{"source": "emp_no"}])
+def test_normalize_rejects_duplicate_columns() -> None:
+    response = client.post(
+        "/normalize",
+        json={
+            "columns": ["salary", "salary"],
+            "rows": [],
+        },
+    )
 
     assert response.status_code == 422
     assert response.json() == {
         "status": False,
         "code": 422,
         "message": (
-            "Mappings must be a JSON list of objects with source and "
-            "target, like the mappings returned by /analyze."
+            "Column names must be unique. Send the normalized table from "
+            "/analyze as it is."
         ),
         "data": None,
     }
 
 
-def test_normalize_rejects_mappings_that_are_not_json() -> None:
-    response = post_normalize("emp_no -> employee_id")
-
-    assert response.status_code == 422
-
-
-def test_normalize_requires_mappings() -> None:
-    response = client.post(
-        "/normalize",
-        files={"file": ("employees.csv", CSV_CONTENT, "text/csv")},
-    )
+def test_normalize_rejects_missing_columns() -> None:
+    response = client.post("/normalize", json={"rows": []})
 
     body = response.json()
 
     assert response.status_code == 422
-    assert body["data"][0]["loc"] == ["body", "mappings"]
+    assert body["data"][0]["loc"] == ["body", "columns"]
 
 
-def test_normalize_rejects_non_csv_file() -> None:
-    response = post_normalize([], filename="employees.xlsx")
-
-    assert response.status_code == 400
-    assert response.json()["message"] == (
-        "Only CSV files are supported. Choose a file that ends in .csv."
+def test_normalize_rejects_values_that_are_not_text() -> None:
+    response = client.post(
+        "/normalize",
+        json={
+            "columns": ["salary"],
+            "rows": [{"salary": {"amount": 3200}}],
+        },
     )
+
+    assert response.status_code == 422

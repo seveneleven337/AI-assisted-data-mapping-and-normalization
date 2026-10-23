@@ -1,68 +1,51 @@
 """
 API route that returns the normalized data as a CSV download.
 
-It takes the same CSV again together with the mappings from /analyze, which
-the user may have reviewed. Gemini is not called again: the mappings are
-applied directly, so the file always matches what the user saw.
+All normalization is done by /analyze. This route only writes the table it is
+given as CSV: the frontend sends back `data.normalized` from /analyze, with
+the original file name if it wants the download to be named after it.
 """
 
 
 import re
 from pathlib import Path
 
-from fastapi import APIRouter, File, Form, HTTPException, UploadFile
+from fastapi import APIRouter, HTTPException
 from fastapi.responses import Response
-from pydantic import BaseModel, Field, TypeAdapter, ValidationError
+from pydantic import BaseModel, Field
 
-from app.api.pipeline import read_table
 from app.postprocessing.export import export_csv
 
 
 router = APIRouter()
 
 
-class MappingInput(BaseModel):
-    # Other fields, such as confidence and reason, are ignored, so the
-    # mappings from /analyze can be sent back as they are.
-    source: str = Field(min_length=1)
-    target: str = Field(min_length=1)
-
-
-_MAPPINGS_ADAPTER = TypeAdapter(list[MappingInput])
+class NormalizedData(BaseModel):
+    columns: list[str] = Field(min_length=1)
+    rows: list[dict[str, str | None]]
+    # Name of the uploaded file, used to name the download.
+    filename: str | None = None
 
 
 @router.post("/normalize")
-async def normalize(
-    file: UploadFile = File(...),
-    mappings: str = Form(...),
-) -> Response:
-    table = await read_table(file)
-
-    try:
-        parsed_mappings = _MAPPINGS_ADAPTER.validate_json(mappings)
-    except ValidationError as exc:
+def normalize(data: NormalizedData) -> Response:
+    if len(set(data.columns)) != len(data.columns):
         raise HTTPException(
             status_code=422,
             detail=(
-                "Mappings must be a JSON list of objects with source and "
-                "target, like the mappings returned by /analyze."
+                "Column names must be unique. Send the normalized table "
+                "from /analyze as it is."
             ),
-        ) from exc
+        )
 
-    content = export_csv(
-        table,
-        {
-            mapping.source: mapping.target
-            for mapping in parsed_mappings
-        },
-    )
+    content = export_csv(data.columns, data.rows)
 
     return Response(
         content=content.encode("utf-8"),
         media_type="text/csv; charset=utf-8",
         headers={
             "Content-Disposition": (
-                f'attachment; filename="{_output_filename(file.filename)}"'
+                f'attachment; filename="{_output_filename(data.filename)}"'
             ),
         },
     )
