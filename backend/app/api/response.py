@@ -7,9 +7,12 @@ class used by the team:
 `status` is true on success, `code` matches the HTTP status code, and `data`
 holds the payload (null on errors).
 
-Routes return `APIResponse.success(...)`. Errors are still raised as
-`HTTPException`; the handlers registered below turn them into the same
-envelope, so every endpoint answers in one shape.
+Routes return `APIResponse.success(...)`, and
+`APIResponse.error(...).to_json_response()` for errors, so the HTTP status
+matches `code`. Helpers and dependencies cannot return a response, so they
+raise `HTTPException`; the handlers registered below turn those, and
+FastAPI's own errors, into the same envelope, so every endpoint answers in
+one shape.
 """
 
 from typing import Any

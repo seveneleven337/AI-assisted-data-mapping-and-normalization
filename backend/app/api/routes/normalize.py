@@ -9,9 +9,10 @@ This endpoint does not accept a request body.
 import re
 from pathlib import Path
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter
 from fastapi.responses import Response
 
+from app.api.response import APIResponse
 from app.core.download_store import get_normalized_data
 from app.postprocessing.export import export_csv
 
@@ -23,19 +24,19 @@ def normalize(download_id: str) -> Response:
     stored_data = get_normalized_data(download_id)
 
     if stored_data is None:
-        raise HTTPException(
-            status_code=404,
-            detail=(
+        return APIResponse.error(
+            code=404,
+            message=(
                 "The download was not found or has expired. "
                 "Run /analyze again to generate a new download."
             ),
-        )
+        ).to_json_response()
 
     if len(set(stored_data.columns)) != len(stored_data.columns):
-        raise HTTPException(
-            status_code=500,
-            detail="The stored normalized table contains duplicate columns.",
-        )
+        return APIResponse.error(
+            code=500,
+            message="The stored normalized table contains duplicate columns.",
+        ).to_json_response()
 
     content = export_csv(
         stored_data.columns,

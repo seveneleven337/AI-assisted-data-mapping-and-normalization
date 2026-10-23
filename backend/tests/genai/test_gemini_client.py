@@ -3,12 +3,13 @@ import json
 from types import SimpleNamespace
 
 import pytest
-from google.genai import errors
+from google.genai import errors, types
 
 from app.genai.llm.gemini import (
     GeminiClient,
     LLMError,
     LLMRateLimitError,
+    TokenUsage,
 )
 from app.genai.response.models import NormalizationProposal
 
@@ -38,9 +39,11 @@ class FakeModels:
         self,
         text: str | None = None,
         error: Exception | None = None,
+        usage: types.GenerateContentResponseUsageMetadata | None = None,
     ) -> None:
         self.text = text
         self.error = error
+        self.usage = usage
         self.calls: list[dict[str, object]] = []
 
     async def generate_content(self, **kwargs: object) -> SimpleNamespace:
@@ -49,7 +52,7 @@ class FakeModels:
         if self.error is not None:
             raise self.error
 
-        return SimpleNamespace(text=self.text)
+        return SimpleNamespace(text=self.text, usage_metadata=self.usage)
 
 
 def create_client(models: FakeModels) -> GeminiClient:
@@ -70,11 +73,61 @@ def test_propose_returns_validated_proposal() -> None:
     models = FakeModels(text=json.dumps(VALID_RESPONSE))
     client = create_client(models)
 
-    proposal = asyncio.run(client.propose("test prompt"))
+    result = asyncio.run(client.propose("test prompt"))
 
-    assert proposal == NormalizationProposal.model_validate(
+    assert result.proposal == NormalizationProposal.model_validate(
         VALID_RESPONSE
     )
+
+
+def test_propose_returns_token_usage() -> None:
+    usage = types.GenerateContentResponseUsageMetadata(
+        prompt_token_count=1200,
+        candidates_token_count=300,
+        thoughts_token_count=900,
+        total_token_count=2400,
+    )
+    client = create_client(
+        FakeModels(text=json.dumps(VALID_RESPONSE), usage=usage)
+    )
+
+    result = asyncio.run(client.propose("test prompt"))
+
+    assert result.tokens == TokenUsage(
+        prompt=1200,
+        response=300,
+        thinking=900,
+        total=2400,
+    )
+
+
+def test_propose_counts_missing_token_counts_as_zero() -> None:
+    # A model that does not think reports no thinking tokens.
+    usage = types.GenerateContentResponseUsageMetadata(
+        prompt_token_count=1200,
+        candidates_token_count=300,
+        total_token_count=1500,
+    )
+    client = create_client(
+        FakeModels(text=json.dumps(VALID_RESPONSE), usage=usage)
+    )
+
+    result = asyncio.run(client.propose("test prompt"))
+
+    assert result.tokens == TokenUsage(
+        prompt=1200,
+        response=300,
+        thinking=0,
+        total=1500,
+    )
+
+
+def test_propose_returns_no_tokens_without_usage() -> None:
+    client = create_client(FakeModels(text=json.dumps(VALID_RESPONSE)))
+
+    result = asyncio.run(client.propose("test prompt"))
+
+    assert result.tokens is None
 
 
 def test_propose_sends_prompt_and_response_schema() -> None:

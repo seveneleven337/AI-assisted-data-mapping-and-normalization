@@ -37,7 +37,7 @@ flowchart TD
 - **Preprocessing** (`app/preprocessing`): reads and validates the CSV, profiles each column and detects value patterns (email, url, uuid, phone, percentage, currency, boolean, date, datetime).
 - **GenAI** (`app/genai`): turns the preprocessing output, the domain knowledge and the user's context into a prompt. It sends the prompt to Gemini (`llm/gemini.py`) and checks the reply against the response schema (`response/models.py`).
 - **Postprocessing** (`app/postprocessing`): normalizes every value using Gemini's proposal (`normalizer.py`), builds the report returned by `/analyze` (`report.py`) and writes the CSV for `/normalize` (`export.py`).
-- **API** (`app/api`): the routes, plus the shared CSV → prompt pipeline (`pipeline.py`) and the standard response envelope (`response.py`).
+- **API** (`app/api`): the routes, plus the shared CSV → prompt pipeline (`pipeline.py`) and the standard response envelope (`response.py`). Routes return `APIResponse.success(...)`, and `APIResponse.error(code=..., message=...).to_json_response()` for errors. Helpers and dependencies, which can't return a response, raise `HTTPException`, which is sent in the same envelope.
 - **Core** (`app/core`): the settings (`config.py`) and the in-memory store that keeps normalized tables for download (`download_store.py`).
 
 ## Getting Started
@@ -110,6 +110,11 @@ Form fields:
   - `preprocessing_ms` runs from reading the CSV to the finished prompt.
   - `gemini_ms` runs from sending the prompt to Gemini until its answer is parsed.
   - `postprocessing_ms` covers normalizing the values and building the report.
+- `tokens`: the tokens Gemini counted for generating the proposal, or `null` if Gemini did not report them.
+  - `prompt`: the prompt sent to Gemini.
+  - `response`: the generated proposal.
+  - `thinking`: the model's reasoning before it answers, billed as output like `response`.
+  - `total`: all of the above together.
 - `download_id`: the ID for downloading the normalized table as CSV from [`GET /normalize/{download_id}`](#get-normalizedownload_id). It is valid for 30 minutes.
 
 Confidence is the AI's own estimate, not a calibrated probability. A confidence of 0.95 does not mean the mapping is correct 95% of the time.

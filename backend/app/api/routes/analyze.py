@@ -8,10 +8,12 @@ download it without requiring the client to send the table again.
 """
 
 import logging
+from dataclasses import asdict
 from functools import lru_cache
 from time import perf_counter
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+from fastapi.responses import JSONResponse
 
 from app.api.pipeline import prepare_input
 from app.api.response import APIResponse
@@ -31,6 +33,8 @@ def _create_gemini_client(api_key: str, model: str) -> GeminiClient:
 
 
 def get_gemini_client() -> GeminiClient:
+    # A dependency cannot return a response, so it raises; the exception
+    # handler sends it as an APIResponse.
     if not settings.GEMINI_API_KEY:
         raise HTTPException(
             status_code=503,
@@ -43,7 +47,7 @@ def get_gemini_client() -> GeminiClient:
     )
 
 
-@router.post("/analyze")
+@router.post("/analyze", response_model=APIResponse)
 async def analyze(
     file: UploadFile = File(...),
     domain: str | None = Form(default=None),
@@ -52,24 +56,25 @@ async def analyze(
         max_length=settings.MAX_CONTEXT_LENGTH,
     ),
     client: GeminiClient = Depends(get_gemini_client),
-) -> APIResponse:
+) -> APIResponse | JSONResponse:
     started = perf_counter()
     prepared = await prepare_input(file, domain, context)
     prompt_sent = perf_counter()
 
     try:
-        proposal = await client.propose(prepared.prompt)
+        result = await client.propose(prepared.prompt)
     except LLMError as exc:
         logger.warning(
             "Gemini analysis failed: %s",
             exc.__cause__ or exc,
         )
-        raise HTTPException(
-            status_code=_error_status(exc),
-            detail=str(exc),
-        ) from exc
+        return APIResponse.error(
+            code=_error_status(exc),
+            message=str(exc),
+        ).to_json_response()
 
     answered = perf_counter()
+    proposal = result.proposal
     normalized = normalize_table(prepared.table, proposal)
     report = build_report(
         prepared.table,
@@ -94,6 +99,9 @@ async def analyze(
         "gemini_ms": _elapsed_ms(prompt_sent, answered),
         "postprocessing_ms": _elapsed_ms(answered, finished),
     }
+
+    # The tokens Gemini counted for generating the proposal.
+    report["tokens"] = asdict(result.tokens) if result.tokens else None
 
     # Save the normalized table so it can be downloaded without a request body.
     normalized_table = report["normalized"]
