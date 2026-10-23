@@ -1,3 +1,4 @@
+import re
 from collections.abc import Iterator
 
 import pytest
@@ -6,7 +7,12 @@ from fastapi.testclient import TestClient
 from app.api.routes import analyze as analyze_route
 from app.api.routes.analyze import get_gemini_client
 from app.core.config import settings
-from app.genai.llm.gemini import LLMError, LLMRateLimitError
+from app.genai.llm.gemini import (
+    LLMError,
+    LLMRateLimitError,
+    ProposalResult,
+    TokenUsage,
+)
 from app.genai.response.models import NormalizationProposal
 from app.main import app
 
@@ -20,6 +26,7 @@ PROPOSAL = NormalizationProposal.model_validate(
             {
                 "name": "email",
                 "dtype": "string",
+                "text_case": "lower",
                 "description": "Email address of the employee.",
             }
         ],
@@ -35,20 +42,24 @@ PROPOSAL = NormalizationProposal.model_validate(
 )
 
 
+TOKENS = TokenUsage(prompt=120, response=45, thinking=300, total=465)
+
+
 class FakeGeminiClient:
     model = "fake-model"
 
     def __init__(self, error: Exception | None = None) -> None:
         self.error = error
+        self.tokens: TokenUsage | None = TOKENS
         self.prompts: list[str] = []
 
-    async def propose(self, prompt: str) -> NormalizationProposal:
+    async def propose(self, prompt: str) -> ProposalResult:
         self.prompts.append(prompt)
 
         if self.error is not None:
             raise self.error
 
-        return PROPOSAL
+        return ProposalResult(proposal=PROPOSAL, tokens=self.tokens)
 
 
 @pytest.fixture
@@ -107,17 +118,23 @@ def test_analyze_returns_report(
     fake_gemini: FakeGeminiClient,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Start, prompt sent, answer received.
-    use_fake_clock(monkeypatch, 1.0, 1.05, 2.25)
+    # Start, prompt sent, answer received, report built.
+    use_fake_clock(monkeypatch, 1.0, 1.05, 2.25, 2.27)
 
     response = post_csv(
         "name,email\n"
-        "Alice,alice@example.com\n",
+        "Alice,Alice@Example.COM\n",
         domain="hr",
     )
 
+    body = response.json()
+
+    # A new random ID on every call, so it is checked on its own.
+    download_id = body["data"].pop("download_id")
+
     assert response.status_code == 200
-    assert response.json() == {
+    assert re.fullmatch(r"[0-9a-f]{32}", download_id)
+    assert body == {
         "status": True,
         "code": 200,
         "message": "Normalization proposal created.",
@@ -134,6 +151,7 @@ def test_analyze_returns_report(
                 }
             ],
             "summary": {
+                "rows": 1,
                 "schema_fields": 1,
                 "source_columns": 2,
                 "mapped_columns": 1,
@@ -145,10 +163,10 @@ def test_analyze_returns_report(
             "warnings": [
                 "'name' has no mapping and keeps its original name.",
             ],
-            "preview": {
-                "note": "Columns renamed, values unchanged.",
-                "rows_shown": 1,
-                "rows_total": 1,
+            # The email is lower-cased as proposed; the unmapped name is
+            # copied unchanged.
+            "normalized": {
+                "columns": ["name", "email"],
                 "rows": [
                     {"name": "Alice", "email": "alice@example.com"},
                 ],
@@ -157,12 +175,19 @@ def test_analyze_returns_report(
             "time": {
                 "preprocessing_ms": 50,
                 "gemini_ms": 1200,
+                "postprocessing_ms": 20,
+            },
+            "tokens": {
+                "prompt": 120,
+                "response": 45,
+                "thinking": 300,
+                "total": 465,
             },
         },
     }
 
 
-def test_analyze_shows_mappings_first_and_time_last(
+def test_analyze_shows_mappings_first_and_download_id_last(
     fake_gemini: FakeGeminiClient,
 ) -> None:
     response = post_csv("email\nalice@example.com\n")
@@ -171,10 +196,43 @@ def test_analyze_shows_mappings_first_and_time_last(
         "mappings",
         "summary",
         "warnings",
-        "preview",
+        "normalized",
         "model",
         "time",
+        "tokens",
+        "download_id",
     ]
+
+
+def test_analyze_shows_null_tokens_when_gemini_does_not_report_them(
+    fake_gemini: FakeGeminiClient,
+) -> None:
+    fake_gemini.tokens = None
+
+    response = post_csv("email\nalice@example.com\n")
+
+    assert response.json()["data"]["tokens"] is None
+
+
+def test_analyze_download_id_downloads_normalized_table(
+    fake_gemini: FakeGeminiClient,
+) -> None:
+    response = post_csv(
+        "name,email\n"
+        "Alice,Alice@Example.COM\n",
+    )
+
+    download_id = response.json()["data"]["download_id"]
+    download = client.get(f"/normalize/{download_id}")
+
+    assert download.status_code == 200
+    assert download.headers["content-disposition"] == (
+        'attachment; filename="employees_normalized.csv"'
+    )
+    assert download.text == (
+        "name,email\r\n"
+        "Alice,alice@example.com\r\n"
+    )
 
 
 def test_analyze_measures_real_time_in_whole_ms(
@@ -184,7 +242,11 @@ def test_analyze_measures_real_time_in_whole_ms(
 
     time = response.json()["data"]["time"]
 
-    assert list(time) == ["preprocessing_ms", "gemini_ms"]
+    assert list(time) == [
+        "preprocessing_ms",
+        "gemini_ms",
+        "postprocessing_ms",
+    ]
     assert all(
         isinstance(value, int) and value >= 0
         for value in time.values()

@@ -1,7 +1,6 @@
 import pytest
 from fastapi.testclient import TestClient
 
-from app.api.routes.settings import CONFIDENCE_NOTE
 from app.core.config import settings
 from app.main import app
 
@@ -27,6 +26,5 @@ def test_settings_returns_ui_settings(
             "max_context_length": 2000,
             "domains": ["hr"],
             "review_threshold": 0.95,
-            "confidence_note": CONFIDENCE_NOTE,
         },
     }

@@ -1,0 +1,450 @@
+"""
+Normalizes the values of a table using the proposal from Gemini.
+
+Gemini only proposes what each column is: the target field, its dtype and the
+text case of its values. This module applies that proposal to every row, so
+the normalization itself is done by the backend, not by the language model.
+
+Per dtype:
+- string: spaces are trimmed and collapsed, and the proposed text case is
+  applied, so all values of a column use the same case.
+- integer and float: currency symbols and codes, spaces and thousands
+  separators are removed. When a column contains currencies, they are moved
+  to a new "<field>_currency" column right after it.
+- boolean: yes/no, y/n, true/false, t/f and 1/0 become true or false.
+- date and datetime: written in ISO 8601. The date format is chosen per
+  column from the values themselves, so 27/05/2024 is read as day/month.
+
+Empty values stay empty. A value that cannot be converted is kept as it is
+and reported as a warning, so no data is lost. Columns that are not mapped to
+a field of the proposed schema are copied unchanged.
+"""
+
+import re
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import datetime
+from decimal import Decimal
+
+from app.genai.response.models import NormalizationProposal, NormalizedField
+from app.preprocessing.csv.models import CSVTable
+from app.preprocessing.patterns.detector import PatternDetector
+
+
+# Symbols are written as ISO 4217 codes. $ and ¥ are used by several
+# currencies; they are read as the most common one.
+CURRENCY_CODES_BY_SYMBOL = {
+    "€": "EUR",
+    "£": "GBP",
+    "$": "USD",
+    "¥": "JPY",
+    "₹": "INR",
+}
+
+TRUE_VALUES = frozenset({"true", "yes", "y", "t", "1"})
+FALSE_VALUES = frozenset({"false", "no", "n", "f", "0"})
+
+# The same formats the pattern detector recognizes. When several formats can
+# read a column equally well, the first one in this order wins, so ISO comes
+# first and day/month comes before month/day.
+DATE_FORMATS = PatternDetector.DATE_FORMATS
+DATETIME_FORMATS = PatternDetector.DATETIME_FORMATS
+DAY_FIRST = "%d/%m/%Y"
+MONTH_FIRST = "%m/%d/%Y"
+
+# How many values that could not be converted are shown in a warning.
+MAX_EXAMPLES = 3
+
+_UNIT = PatternDetector.CURRENCY_UNIT
+_UNIT_BEFORE = re.compile(
+    rf"(?P<sign>[+-]?)\s*(?P<unit>{_UNIT})\s*(?P<amount>.+)",
+    re.IGNORECASE,
+)
+_UNIT_AFTER = re.compile(
+    rf"(?P<amount>.+?)\s*(?P<unit>{_UNIT})",
+    re.IGNORECASE,
+)
+_DIGITS = re.compile(r"[0-9]+")
+
+# A space between digit groups, as in 1 000 000.
+_GROUP_SPACE = re.compile(r"(?<=[0-9])\s(?=[0-9]{3}(?![0-9]))")
+
+
+@dataclass(frozen=True)
+class NormalizedTable:
+    columns: list[str]
+    rows: list[dict[str, str]]
+    warnings: list[str]
+
+
+@dataclass(frozen=True)
+class _Value:
+    text: str
+    currency: str = ""
+
+
+@dataclass(frozen=True)
+class _Column:
+    name: str
+    source: str
+    values: list[str]
+
+
+_Converter = Callable[[str], _Value | None]
+
+
+def normalize_table(
+    table: CSVTable,
+    proposal: NormalizationProposal,
+) -> NormalizedTable:
+    target_by_source = {
+        mapping.source_column: mapping.target_field
+        for mapping in proposal.mappings
+    }
+
+    fields_by_name = {
+        field.name: field
+        for field in proposal.normalized_schema
+    }
+
+    columns: list[_Column] = []
+    warnings: list[str] = []
+
+    for source in table.columns:
+        values = [row.get(source, "") for row in table.rows]
+        target = target_by_source.get(source)
+        field = fields_by_name.get(target) if target is not None else None
+
+        if field is None:
+            # Unmapped columns and targets outside the proposed schema are
+            # copied unchanged. The report already warns about both.
+            columns.append(_Column(target or source, source, values))
+            continue
+
+        normalized, currencies, column_warnings = _normalize_column(
+            source,
+            values,
+            field,
+        )
+
+        columns.append(_Column(field.name, source, normalized))
+
+        if any(currencies):
+            columns.append(
+                _Column(f"{field.name}_currency", source, currencies)
+            )
+
+        warnings += column_warnings
+
+    names = _unique_names(columns)
+
+    rows = [
+        {
+            name: column.values[index]
+            for name, column in zip(names, columns)
+        }
+        for index in range(len(table.rows))
+    ]
+
+    return NormalizedTable(columns=names, rows=rows, warnings=warnings)
+
+
+def _normalize_column(
+    source: str,
+    values: list[str],
+    field: NormalizedField,
+) -> tuple[list[str], list[str], list[str]]:
+    cleaned = [" ".join(value.split()) for value in values]
+    distinct = list(dict.fromkeys(value for value in cleaned if value))
+
+    convert, warnings = _converter(source, field, distinct)
+
+    # Each distinct value is converted once, which matters for large files
+    # where the same dates or categories repeat on many rows.
+    converted = {value: convert(value) for value in distinct}
+
+    normalized: list[str] = []
+    currencies: list[str] = []
+    failed = 0
+
+    for original, value in zip(values, cleaned):
+        result = converted[value] if value else _Value("")
+
+        if result is None:
+            failed += 1
+            result = _Value(original)
+
+        normalized.append(result.text)
+        currencies.append(result.currency)
+
+    if failed:
+        examples = [
+            value
+            for value in distinct
+            if converted[value] is None
+        ][:MAX_EXAMPLES]
+
+        warnings.append(
+            f"{failed} of {len(values)} values in '{source}' could not be "
+            f"converted to {field.dtype} and were kept as they are, for "
+            f"example {', '.join(repr(value) for value in examples)}."
+        )
+
+    return normalized, currencies, warnings
+
+
+def _converter(
+    source: str,
+    field: NormalizedField,
+    values: list[str],
+) -> tuple[_Converter, list[str]]:
+    if field.dtype == "integer":
+        return (lambda value: _convert_number(value, integer=True)), []
+
+    if field.dtype == "float":
+        return (lambda value: _convert_number(value, integer=False)), []
+
+    if field.dtype == "boolean":
+        return _convert_boolean, []
+
+    if field.dtype == "date":
+        return _date_converter(source, values, DATE_FORMATS, date_only=True)
+
+    if field.dtype == "datetime":
+        return _date_converter(
+            source,
+            values,
+            DATETIME_FORMATS,
+            date_only=False,
+        )
+
+    return (lambda value: _Value(_apply_case(value, field.text_case))), []
+
+
+def _convert_number(value: str, integer: bool) -> _Value | None:
+    amount, currency = _split_currency(value)
+    number = _parse_number(amount)
+
+    if number is None:
+        return None
+
+    if integer:
+        if number != number.to_integral_value():
+            return None
+
+        return _Value(str(int(number)), currency)
+
+    return _Value(format(number, "f"), currency)
+
+
+def _split_currency(value: str) -> tuple[str, str]:
+    match = _UNIT_BEFORE.fullmatch(value)
+
+    if match is not None:
+        return match["sign"] + match["amount"], _currency_code(match["unit"])
+
+    match = _UNIT_AFTER.fullmatch(value)
+
+    if match is not None:
+        return match["amount"], _currency_code(match["unit"])
+
+    return value, ""
+
+
+def _currency_code(unit: str) -> str:
+    return CURRENCY_CODES_BY_SYMBOL.get(unit, unit.upper())
+
+
+def _parse_number(text: str) -> Decimal | None:
+    sign = ""
+
+    if text[:1] in ("+", "-"):
+        sign = "-" if text[0] == "-" else ""
+        text = text[1:].lstrip()
+
+    text = _GROUP_SPACE.sub("", text)
+    decimal_mark, group_mark = _number_marks(text)
+
+    if decimal_mark is not None:
+        whole, fraction = text.rsplit(decimal_mark, 1)
+    else:
+        whole, fraction = text, ""
+
+    if group_mark is not None:
+        groups = whole.split(group_mark)
+
+        if not (
+            1 <= len(groups[0]) <= 3
+            and all(len(group) == 3 for group in groups[1:])
+        ):
+            return None
+
+        whole = "".join(groups)
+
+    # A value such as .5 has no whole part.
+    if decimal_mark is not None and not whole:
+        whole = "0"
+
+    if not _DIGITS.fullmatch(whole):
+        return None
+
+    if fraction and not _DIGITS.fullmatch(fraction):
+        return None
+
+    return Decimal(f"{sign}{whole}.{fraction}" if fraction else sign + whole)
+
+
+def _number_marks(text: str) -> tuple[str | None, str | None]:
+    # Returns the decimal mark and the thousands separator of a number.
+    dots = text.count(".")
+    commas = text.count(",")
+
+    if dots and commas:
+        # The last one is the decimal mark, as in 1,234.50 or 1.234,50.
+        if text.rfind(".") > text.rfind(","):
+            return ".", ","
+
+        return ",", "."
+
+    if dots > 1:
+        return None, "."
+
+    if commas > 1:
+        return None, ","
+
+    if commas == 1:
+        whole, fraction = text.split(",")
+
+        # 1,234 is read as a thousand, but 3,5 and 0,125 as decimals.
+        if len(fraction) == 3 and 1 <= len(whole) <= 3 and whole != "0":
+            return None, ","
+
+        return ",", None
+
+    if dots == 1:
+        return ".", None
+
+    return None, None
+
+
+def _convert_boolean(value: str) -> _Value | None:
+    lowered = value.lower()
+
+    if lowered in TRUE_VALUES:
+        return _Value("true")
+
+    if lowered in FALSE_VALUES:
+        return _Value("false")
+
+    return None
+
+
+def _date_converter(
+    source: str,
+    values: list[str],
+    formats: tuple[str, ...],
+    date_only: bool,
+) -> tuple[_Converter, list[str]]:
+    readable = {
+        date_format: {
+            value
+            for value in values
+            if _parse_date(value, date_format) is not None
+        }
+        for date_format in formats
+    }
+
+    # The format that reads the most values is tried first. sorted() keeps
+    # the order of formats on a tie.
+    ordered = sorted(
+        formats,
+        key=lambda date_format: -len(readable[date_format]),
+    )
+
+    def convert(value: str) -> _Value | None:
+        for date_format in ordered:
+            parsed = _parse_date(value, date_format)
+
+            if parsed is not None:
+                if date_only:
+                    return _Value(parsed.date().isoformat())
+
+                return _Value(parsed.isoformat())
+
+        return None
+
+    warnings: list[str] = []
+    chosen = ordered[0]
+
+    if chosen in (DAY_FIRST, MONTH_FIRST):
+        other = MONTH_FIRST if chosen == DAY_FIRST else DAY_FIRST
+
+        # A day above 12, as in 27/05/2024, decides the order. Without one,
+        # values such as 03/04/2024 could be read either way.
+        decided = bool(readable[chosen] - readable[other])
+
+        if not decided and any(
+            _parse_date(value, chosen) != _parse_date(value, other)
+            for value in readable[chosen]
+        ):
+            order = "day/month" if chosen == DAY_FIRST else "month/day"
+
+            warnings.append(
+                f"Dates in '{source}' could be day/month or month/day. "
+                f"They were read as {order}."
+            )
+
+    return convert, warnings
+
+
+def _parse_date(value: str, date_format: str) -> datetime | None:
+    try:
+        return datetime.strptime(value, date_format)
+    except ValueError:
+        return None
+
+
+def _apply_case(value: str, text_case: str) -> str:
+    if text_case == "lower":
+        return value.lower()
+
+    if text_case == "upper":
+        return value.upper()
+
+    if text_case == "title":
+        return _title_case(value)
+
+    return value
+
+
+def _title_case(value: str) -> str:
+    # Unlike str.title(), a letter after an apostrophe or a digit is not
+    # capitalized, so "don't" and "3rd" stay correct. "r&d" becomes "R&D".
+    characters: list[str] = []
+    previous = ""
+
+    for character in value.lower():
+        if character.isalpha() and not (
+            previous.isalnum() or previous == "'"
+        ):
+            character = character.upper()
+
+        characters.append(character)
+        previous = character
+
+    return "".join(characters)
+
+
+def _unique_names(columns: list[_Column]) -> list[str]:
+    names = [column.name for column in columns]
+
+    # Two columns get the same name when they map to the same target. They
+    # keep their source name in brackets so no column overwrites another.
+    return [
+        (
+            f"{column.name} ({column.source})"
+            if names.count(column.name) > 1
+            else column.name
+        )
+        for column in columns
+    ]

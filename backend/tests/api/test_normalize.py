@@ -1,51 +1,37 @@
-import json
-
+import pytest
 from fastapi.testclient import TestClient
 
+from app.core import download_store
+from app.core.download_store import DOWNLOAD_TTL_SECONDS, save_normalized_data
 from app.main import app
 
 
 client = TestClient(app)
 
 
-CSV_CONTENT = (
-    "emp_no,monthly_pay,notes\n"
-    "1001,3200,first\n"
-    "1002,4100,second\n"
-)
+# The shape of data.normalized in the /analyze response, which /analyze
+# saves for download.
+COLUMNS = ["employee_id", "salary", "salary_currency"]
+ROWS = [
+    {"employee_id": "1001", "salary": "3200", "salary_currency": "EUR"},
+    {"employee_id": "1002", "salary": "4100", "salary_currency": ""},
+]
 
 
-def post_normalize(
-    mappings: object,
-    csv_content: str = CSV_CONTENT,
-    filename: str = "employees.csv",
-):
-    return client.post(
-        "/normalize",
-        files={
-            "file": (
-                filename,
-                csv_content,
-                "text/csv",
-            )
-        },
-        data={
-            "mappings": (
-                mappings
-                if isinstance(mappings, str)
-                else json.dumps(mappings)
-            ),
-        },
+def save(
+    columns: list[str] = COLUMNS,
+    rows: list[dict[str, str | None]] = ROWS,
+    filename: str | None = "employees.csv",
+) -> str:
+    return save_normalized_data(
+        columns=columns,
+        rows=rows,
+        filename=filename,
     )
 
 
-def test_normalize_returns_csv_with_renamed_columns() -> None:
-    response = post_normalize(
-        [
-            {"source": "emp_no", "target": "employee_id"},
-            {"source": "monthly_pay", "target": "salary"},
-        ]
-    )
+def test_normalize_returns_csv_download() -> None:
+    response = client.get(f"/normalize/{save()}")
 
     assert response.status_code == 200
     assert response.headers["content-type"] == "text/csv; charset=utf-8"
@@ -53,85 +39,99 @@ def test_normalize_returns_csv_with_renamed_columns() -> None:
         'attachment; filename="employees_normalized.csv"'
     )
     assert response.text == (
-        "employee_id,salary,notes\r\n"
-        "1001,3200,first\r\n"
-        "1002,4100,second\r\n"
+        "employee_id,salary,salary_currency\r\n"
+        "1001,3200,EUR\r\n"
+        "1002,4100,\r\n"
     )
 
 
-def test_normalize_accepts_mappings_from_analyze() -> None:
-    # The mappings from /analyze have extra fields, which are ignored.
-    response = post_normalize(
-        [
-            {
-                "source": "emp_no",
-                "target": "employee_id",
-                "confidence": 0.97,
-                "status": "high_confidence",
-                "reason": "Looks like an employee number.",
-            },
-            {
-                "source": "bonus",
-                "target": "bonus",
-                "confidence": 0.40,
-                "status": "review_required",
-                "reason": "Not a column in the CSV.",
-            },
-        ]
+def test_normalize_does_not_change_values() -> None:
+    download_id = save(
+        columns=["job_title"],
+        rows=[{"job_title": "FINANCIAL ANALYST"}],
     )
 
-    assert response.status_code == 200
-    assert response.text.splitlines()[0] == "employee_id,monthly_pay,notes"
+    response = client.get(f"/normalize/{download_id}")
+
+    assert response.text.splitlines()[1] == "FINANCIAL ANALYST"
+
+
+def test_normalize_names_download_without_filename() -> None:
+    response = client.get(f"/normalize/{save(filename=None)}")
+
+    assert response.headers["content-disposition"] == (
+        'attachment; filename="data_normalized.csv"'
+    )
 
 
 def test_normalize_uses_safe_download_name() -> None:
-    response = post_normalize(
-        [],
-        filename="hr data (2).csv",
-    )
+    response = client.get(f"/normalize/{save(filename='hr data (2).csv')}")
 
     assert response.headers["content-disposition"] == (
         'attachment; filename="hr_data__2__normalized.csv"'
     )
 
 
-def test_normalize_rejects_invalid_mappings() -> None:
-    response = post_normalize([{"source": "emp_no"}])
+def test_normalize_downloads_more_than_once() -> None:
+    download_id = save()
 
-    assert response.status_code == 422
+    first = client.get(f"/normalize/{download_id}")
+    second = client.get(f"/normalize/{download_id}")
+
+    assert first.status_code == second.status_code == 200
+    assert first.text == second.text
+
+
+def test_normalize_keeps_table_as_saved() -> None:
+    rows = [{"job_title": "Analyst"}]
+    download_id = save(columns=["job_title"], rows=rows)
+
+    # Changing the rows after saving must not change the download.
+    rows[0]["job_title"] = "Changed"
+
+    response = client.get(f"/normalize/{download_id}")
+
+    assert response.text.splitlines()[1] == "Analyst"
+
+
+def test_normalize_rejects_unknown_download() -> None:
+    response = client.get("/normalize/unknown")
+
+    assert response.status_code == 404
     assert response.json() == {
         "status": False,
-        "code": 422,
+        "code": 404,
         "message": (
-            "Mappings must be a JSON list of objects with source and "
-            "target, like the mappings returned by /analyze."
+            "The download was not found or has expired. "
+            "Run /analyze again to generate a new download."
         ),
         "data": None,
     }
 
 
-def test_normalize_rejects_mappings_that_are_not_json() -> None:
-    response = post_normalize("emp_no -> employee_id")
+def test_normalize_expires_download_after_30_minutes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    clock = [1000.0]
+    monkeypatch.setattr(download_store, "monotonic", lambda: clock[0])
 
-    assert response.status_code == 422
+    download_id = save()
+
+    clock[0] += DOWNLOAD_TTL_SECONDS - 1
+    assert client.get(f"/normalize/{download_id}").status_code == 200
+
+    clock[0] += 1
+    assert client.get(f"/normalize/{download_id}").status_code == 404
+
+    assert DOWNLOAD_TTL_SECONDS == 30 * 60
 
 
-def test_normalize_requires_mappings() -> None:
-    response = client.post(
-        "/normalize",
-        files={"file": ("employees.csv", CSV_CONTENT, "text/csv")},
-    )
+def test_normalize_rejects_stored_duplicate_columns() -> None:
+    download_id = save(columns=["salary", "salary"], rows=[])
 
-    body = response.json()
+    response = client.get(f"/normalize/{download_id}")
 
-    assert response.status_code == 422
-    assert body["data"][0]["loc"] == ["body", "mappings"]
-
-
-def test_normalize_rejects_non_csv_file() -> None:
-    response = post_normalize([], filename="employees.xlsx")
-
-    assert response.status_code == 400
+    assert response.status_code == 500
     assert response.json()["message"] == (
-        "Only CSV files are supported. Choose a file that ends in .csv."
+        "The stored normalized table contains duplicate columns."
     )
