@@ -20,6 +20,7 @@ PROPOSAL = NormalizationProposal.model_validate(
             {
                 "name": "email",
                 "dtype": "string",
+                "text_case": "lower",
                 "description": "Email address of the employee.",
             }
         ],
@@ -107,12 +108,12 @@ def test_analyze_returns_report(
     fake_gemini: FakeGeminiClient,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Start, prompt sent, answer received.
-    use_fake_clock(monkeypatch, 1.0, 1.05, 2.25)
+    # Start, prompt sent, answer received, report built.
+    use_fake_clock(monkeypatch, 1.0, 1.05, 2.25, 2.27)
 
     response = post_csv(
         "name,email\n"
-        "Alice,alice@example.com\n",
+        "Alice,Alice@Example.COM\n",
         domain="hr",
     )
 
@@ -134,6 +135,7 @@ def test_analyze_returns_report(
                 }
             ],
             "summary": {
+                "rows": 1,
                 "schema_fields": 1,
                 "source_columns": 2,
                 "mapped_columns": 1,
@@ -145,10 +147,10 @@ def test_analyze_returns_report(
             "warnings": [
                 "'name' has no mapping and keeps its original name.",
             ],
-            "preview": {
-                "note": "Columns renamed, values unchanged.",
-                "rows_shown": 1,
-                "rows_total": 1,
+            # The email is lower-cased as proposed; the unmapped name is
+            # copied unchanged.
+            "normalized": {
+                "columns": ["name", "email"],
                 "rows": [
                     {"name": "Alice", "email": "alice@example.com"},
                 ],
@@ -157,6 +159,7 @@ def test_analyze_returns_report(
             "time": {
                 "preprocessing_ms": 50,
                 "gemini_ms": 1200,
+                "postprocessing_ms": 20,
             },
         },
     }
@@ -171,7 +174,7 @@ def test_analyze_shows_mappings_first_and_time_last(
         "mappings",
         "summary",
         "warnings",
-        "preview",
+        "normalized",
         "model",
         "time",
     ]
@@ -184,7 +187,11 @@ def test_analyze_measures_real_time_in_whole_ms(
 
     time = response.json()["data"]["time"]
 
-    assert list(time) == ["preprocessing_ms", "gemini_ms"]
+    assert list(time) == [
+        "preprocessing_ms",
+        "gemini_ms",
+        "postprocessing_ms",
+    ]
     assert all(
         isinstance(value, int) and value >= 0
         for value in time.values()

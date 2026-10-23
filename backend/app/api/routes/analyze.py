@@ -1,11 +1,13 @@
 """
 API route for the analysis endpoint. It builds the prompt from the uploaded CSV,
-asks Gemini for a normalization proposal in one call and returns it as a
-report: the mappings combined with the proposed schema (dtype and description
-of each target field), with confidence and reasons, warnings and a preview.
-The report ends with the time spent on preprocessing and on waiting for
-Gemini, in milliseconds. If Gemini fails, the error response carries
-Gemini's own message. The prompt alone is available from the new /prompt.
+asks Gemini for a normalization proposal in one call, normalizes every value
+in the backend using that proposal and returns it as a report: the mappings
+combined with the proposed schema (dtype and description of each target
+field), with confidence and reasons, warnings and the normalized table.
+The report ends with the time spent on preprocessing, on waiting for Gemini
+and on postprocessing, in milliseconds. If Gemini fails, the error response
+carries Gemini's own message. The prompt alone is available from the new
+/prompt.
 """
 
 
@@ -19,6 +21,7 @@ from app.api.pipeline import prepare_input
 from app.api.response import APIResponse
 from app.core.config import settings
 from app.genai.llm.gemini import GeminiClient, LLMError
+from app.postprocessing.normalizer import normalize_table
 from app.postprocessing.report import build_report, format_report
 
 
@@ -76,20 +79,30 @@ async def analyze(
 
     answered = perf_counter()
 
+    normalized = normalize_table(prepared.table, proposal)
+    report = build_report(
+        prepared.table,
+        proposal,
+        normalized,
+        client.model,
+    )
+
+    finished = perf_counter()
+
     # Temporary: show the result in the server terminal until there is a
     # proper output. flush=True so it appears in docker logs right away.
     print(
-        format_report(prepared.table, proposal, client.model),
+        format_report(prepared.table, proposal, normalized, client.model),
         flush=True,
     )
 
-    report = build_report(prepared.table, proposal, client.model)
-
     # Preprocessing covers reading the CSV up to the finished prompt. The
     # Gemini time runs from sending the prompt until the answer is parsed.
+    # Postprocessing covers normalizing the values and building the report.
     report["time"] = {
         "preprocessing_ms": _elapsed_ms(started, prompt_sent),
         "gemini_ms": _elapsed_ms(prompt_sent, answered),
+        "postprocessing_ms": _elapsed_ms(answered, finished),
     }
 
     return APIResponse.success(
