@@ -32,16 +32,56 @@ class MappingResult(BaseModel):
     difficulty_category: str | None
     reason: str | None = None
 
+class ProposedField(BaseModel):
+    name: str
+    dtype: str | None = None
+    description: str | None = None
+    sources: list[str] = []
+
+class ProposedSchema(BaseModel):
+    fields: list[ProposedField]
+
+class FieldResult(BaseModel):
+    name: str
+    sources: list[str]
+    expected: list[str] | None
+    correct: bool
+    known_concept: bool          # all sources exist in the benchmark
+    description: str | None = None
+
+class SchemaProposalAccuracy(BaseModel):
+    name_accuracy: float | None
+    concept_recall: float | None
+    concept_precision: float | None
+    field_results: list[FieldResult]
+    missed_concepts: list[str]   # benchmark sources no field covers
+    extra_fields: list[str]      # proposed fields with no benchmark concept
+
+class SchemaIssue(BaseModel):
+    type: str
+    detail: str
+
+class SchemaConsistency(BaseModel):
+    score: float | None
+    is_consistent: bool
+    issues: list[SchemaIssue]
+
+class SchemaMetrics(BaseModel):
+    proposal_accuracy: SchemaProposalAccuracy
+    consistency: SchemaConsistency
+
 class EvaluationResponse(BaseModel):
     model: str
     mapping_metrics: MappingMetrics
     category_accuracy: dict[str, CategoryAccuracy]
     mapping_results: list[MappingResult]
     unmapped_sources: list[str]
+    schema_metrics: SchemaMetrics | None
 
 class BackendData(BaseModel):
     model: str
     mappings: list[Mapping]
+    proposed_schema: ProposedSchema | None = None
 
 class BackendResponse(BaseModel):
     data: BackendData

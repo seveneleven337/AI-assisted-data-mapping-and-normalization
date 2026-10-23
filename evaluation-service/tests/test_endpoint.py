@@ -44,7 +44,8 @@ def test_each_metric_is_wired_to_the_right_key():
 def test_response_matches_contract():
     body = client.post("/evaluate", json=make_payload()).json()
     assert body["model"] == "test-model"
-    assert set(body) == {"model", "mapping_metrics", "category_accuracy", "mapping_results", "unmapped_sources"}
+    assert set(body) == {"model", "mapping_metrics", "category_accuracy", "mapping_results", "unmapped_sources", "schema_metrics",
+                         }
     assert set(body["mapping_metrics"]) == {
         "mapping_accuracy", "coverage", "high_confidence_accuracy", "human_review_rate",
     }
@@ -113,3 +114,9 @@ def test_category_totals_agree_with_overall_accuracy():
     correct = sum(c["correct"] for c in body["category_accuracy"].values())
     total = sum(c["total"] for c in body["category_accuracy"].values())
     assert correct / total == pytest.approx(body["mapping_metrics"]["mapping_accuracy"])
+
+
+def test_schema_metrics_null_without_proposed_schema():
+    r = client.post("/evaluate", json=make_payload())
+    assert r.status_code == 200
+    assert r.json()["schema_metrics"] is None
