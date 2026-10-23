@@ -1,7 +1,13 @@
+import pytest
 from fastapi.testclient import TestClient
 
 from app.main import app
 
+
+# Remove this when the route is uncommented again.
+pytestmark = pytest.mark.skip(
+    reason="/prompt is disabled; uncomment it in app/api/routes/prompt.py.",
+)
 
 client = TestClient(app)
 

@@ -2,7 +2,7 @@
 
 An AI-assisted data normalization engine designed to analyze heterogeneous tabular data, identify structural and observable patterns, and normalize the data semantically using Generative AI.
 
-The backend takes a CSV file, profiles its columns and builds a prompt from them. Gemini uses the prompt to propose a normalized schema and a mapping from each source column to a field of that schema. The backend then normalizes every value using that proposal and returns the normalized table, which can be downloaded as CSV.
+The backend takes a CSV file, profiles its columns and builds a prompt from them. Gemini uses the prompt to propose a normalized schema and a mapping from each source column to a field of that schema. The backend then normalizes every value using that proposal and returns the normalized table, together with an ID for downloading it as CSV.
 
 **Gemini only proposes, and the backend normalizes.** Gemini decides what each column means: its target field, its data type and the text case of its values. It never changes the data itself. All renaming and value conversion is done by deterministic backend code, so the same proposal always gives the same result.
 
@@ -27,8 +27,10 @@ flowchart TD
     K --> V[Value Normalization]
     B --> V
     V --> L[Report<br/>/analyze]
+    V --> S[Download Store<br/>in memory, 30 min]
 
-    L -. normalized table .-> M[CSV Export<br/>/normalize]
+    L -. download_id .-> M["CSV Export<br/>GET /normalize/{download_id}"]
+    S --> M
     M --> N[Normalized CSV]
 ```
 
@@ -36,6 +38,7 @@ flowchart TD
 - **GenAI** (`app/genai`): turns the preprocessing output, the domain knowledge and the user's context into a prompt. It sends the prompt to Gemini (`llm/gemini.py`) and checks the reply against the response schema (`response/models.py`).
 - **Postprocessing** (`app/postprocessing`): normalizes every value using Gemini's proposal (`normalizer.py`), builds the report returned by `/analyze` (`report.py`) and writes the CSV for `/normalize` (`export.py`).
 - **API** (`app/api`): the routes, plus the shared CSV → prompt pipeline (`pipeline.py`) and the standard response envelope (`response.py`).
+- **Core** (`app/core`): the settings (`config.py`) and the in-memory store that keeps normalized tables for download (`download_store.py`).
 
 ## Getting Started
 
@@ -67,10 +70,12 @@ All endpoints except `/normalize` respond with the same envelope, and `/normaliz
 |---|---|
 | `GET /health` | Health check. |
 | `GET /settings` | Settings the UI needs: upload and context limits, the domains with built-in knowledge and the review threshold. |
-| `POST /analyze` | Builds the prompt, asks Gemini for a normalization proposal, normalizes every value in the backend and returns the report with the normalized table. |
-| `POST /normalize` | Turns the normalized table from `/analyze` into a CSV download. It only writes the file and doesn't change any values. |
+| `POST /analyze` | Builds the prompt, asks Gemini for a normalization proposal, normalizes every value in the backend and returns the report with the normalized table and a `download_id`. |
+| `GET /normalize/{download_id}` | Downloads the normalized table from an earlier `/analyze` call as CSV. It doesn't change any values. |
 
-`POST /prompt` builds the prompt without calling Gemini, which is useful for checking prompts without API cost. It is for development only and is currently disabled. To use it locally, uncomment the route in `app/api/routes/prompt.py`. It takes the same form fields as `/analyze`.
+CORS allows browser requests from the local frontend at `http://localhost:5000` and `http://127.0.0.1:5000`. The allowed origins are set in `app/main.py`.
+
+`POST /prompt` builds the prompt without calling Gemini, which is useful for checking prompts without API cost. It is for development only and is currently disabled. To use it locally, uncomment the route in `app/api/routes/prompt.py` and remove the skip at the top of `tests/api/test_prompt.py`. It takes the same form fields as `/analyze`.
 
 ### `POST /analyze`
 
@@ -99,40 +104,40 @@ Form fields:
   `confidence` is from 0 to 1. A mapping below the review threshold (0.95) gets the status `review_required` instead of `high_confidence`. If the target is not in the proposed schema, `dtype` and `description` are `null`.
 - `summary`: counts of rows, schema fields, source and mapped columns, high-confidence mappings, mappings to review, and warnings.
 - `warnings`: for example unmapped columns, several columns mapped to the same field, proposed fields with no source column, or values that could not be converted.
-- `normalized`: the whole normalized table, as `columns` (in order) and `rows` (one object per row). Show it to the user, and send it to `/normalize` to download it as CSV. [Normalization Rules](#normalization-rules) explains how each value is converted.
+- `normalized`: the whole normalized table, as `columns` (in order) and `rows` (one object per row), to show to the user. [Normalization Rules](#normalization-rules) explains how each value is converted.
 - `model`: the Gemini model that was used.
 - `time`: how long the request took, in whole milliseconds.
   - `preprocessing_ms` runs from reading the CSV to the finished prompt.
   - `gemini_ms` runs from sending the prompt to Gemini until its answer is parsed.
   - `postprocessing_ms` covers normalizing the values and building the report.
+- `download_id`: the ID for downloading the normalized table as CSV from [`GET /normalize/{download_id}`](#get-normalizedownload_id). It is valid for 30 minutes.
 
 Confidence is the AI's own estimate, not a calibrated probability. A confidence of 0.95 does not mean the mapping is correct 95% of the time.
 
 The report is also printed to the backend log as a plain-text table, which you can follow with `make logs`.
 
-### `POST /normalize`
+### `GET /normalize/{download_id}`
 
-Send the `normalized` object from `/analyze` as a JSON body. You can add the uploaded file's name so the download is named after it:
+Downloads the normalized table from an earlier `/analyze` call. Put the `download_id` from the `/analyze` report in the path. There is no request body:
 
-```json
-{
-  "filename": "employees.csv",
-  "columns": ["employee_id", "salary", "salary_currency"],
-  "rows": [
-    { "employee_id": "1001", "salary": "6959", "salary_currency": "EUR" }
-  ]
-}
+```
+GET /normalize/1574a31137734b72a9769bc887247a8c
 ```
 
-The response is a CSV file named `<original name>_normalized.csv` (`data_normalized.csv` without `filename`). Values are written exactly as sent. A missing or `null` cell is written as an empty cell.
+The response is a CSV file named after the uploaded file, `<original name>_normalized.csv`, or `data_normalized.csv` if the upload had no name. The values are the same as in `normalized` in the `/analyze` report.
+
+- `/analyze` keeps the table in the backend's memory for 30 minutes (`DOWNLOAD_TTL_SECONDS` in `app/core/download_store.py`). It can be downloaded any number of times until then.
+- An unknown or expired `download_id` returns 404. Run `/analyze` again to get a new one.
+- Because the store is in memory, downloads are lost when the backend restarts, and they only work while the backend runs as a single process.
 
 ### Error Codes
 
 | Code | When |
 |---|---|
 | 400 | The file is not a `.csv`, or the CSV is empty, not UTF-8, or has invalid or duplicate headers. |
+| 404 | The `download_id` is unknown or has expired (`/normalize`). |
 | 413 | The file is larger than `MAX_UPLOAD_SIZE_MB`. |
-| 422 | Missing or invalid fields, for example no file or `context` is too long (`/analyze`), or missing `columns`, duplicate column names or values that are not text (`/normalize`). |
+| 422 | Missing or invalid fields, for example no file or `context` is too long (`/analyze`). |
 | 429 | Gemini rate limit reached (`/analyze`). |
 | 502 | Gemini failed or returned a reply that does not match the response schema (`/analyze`). |
 | 503 | `GEMINI_API_KEY` is not set, or Gemini is overloaded (`/analyze`). |

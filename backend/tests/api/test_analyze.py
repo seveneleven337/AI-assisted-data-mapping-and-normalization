@@ -1,3 +1,4 @@
+import re
 from collections.abc import Iterator
 
 import pytest
@@ -117,8 +118,14 @@ def test_analyze_returns_report(
         domain="hr",
     )
 
+    body = response.json()
+
+    # A new random ID on every call, so it is checked on its own.
+    download_id = body["data"].pop("download_id")
+
     assert response.status_code == 200
-    assert response.json() == {
+    assert re.fullmatch(r"[0-9a-f]{32}", download_id)
+    assert body == {
         "status": True,
         "code": 200,
         "message": "Normalization proposal created.",
@@ -165,7 +172,7 @@ def test_analyze_returns_report(
     }
 
 
-def test_analyze_shows_mappings_first_and_time_last(
+def test_analyze_shows_mappings_first_and_download_id_last(
     fake_gemini: FakeGeminiClient,
 ) -> None:
     response = post_csv("email\nalice@example.com\n")
@@ -177,7 +184,29 @@ def test_analyze_shows_mappings_first_and_time_last(
         "normalized",
         "model",
         "time",
+        "download_id",
     ]
+
+
+def test_analyze_download_id_downloads_normalized_table(
+    fake_gemini: FakeGeminiClient,
+) -> None:
+    response = post_csv(
+        "name,email\n"
+        "Alice,Alice@Example.COM\n",
+    )
+
+    download_id = response.json()["data"]["download_id"]
+    download = client.get(f"/normalize/{download_id}")
+
+    assert download.status_code == 200
+    assert download.headers["content-disposition"] == (
+        'attachment; filename="employees_normalized.csv"'
+    )
+    assert download.text == (
+        "name,email\r\n"
+        "Alice,alice@example.com\r\n"
+    )
 
 
 def test_analyze_measures_real_time_in_whole_ms(
