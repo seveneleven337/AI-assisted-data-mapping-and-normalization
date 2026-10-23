@@ -191,3 +191,45 @@ def test_dropped_field_is_a_missed_concept():
     assert sm["proposal_accuracy"]["concept_recall"] == pytest.approx(6 / 7)
     assert sm["proposal_accuracy"]["missed_concepts"] == ["Salary"]
     assert sm["consistency"]["score"] == pytest.approx(12 / 13)
+
+
+def test_real_response_schema_category_accuracy():
+    ca = client.post("/evaluate", json=load_real()).json()["schema_metrics"]["category_accuracy"]
+    assert ca["easy"] == {
+        "name_accuracy": 1.0, "correct": 4, "total": 4,
+        "concept_recall": 1.0, "covered": 4, "concept_total": 4,
+    }
+    assert ca["synonym"] == {
+        "name_accuracy": 1.0, "correct": 3, "total": 3,
+        "concept_recall": 1.0, "covered": 3, "concept_total": 3,
+    }
+
+
+def test_schema_synonym_failure_is_isolated():
+    backend = copy.deepcopy(load_real())
+    for fld in backend["data"]["proposed_schema"]["fields"]:
+        if fld["name"] == "role":
+            fld["name"] = "occupation"
+    ca = client.post("/evaluate", json=backend).json()["schema_metrics"]["category_accuracy"]
+    assert ca["easy"]["name_accuracy"] == 1.0
+    assert ca["synonym"]["name_accuracy"] == pytest.approx(2 / 3)
+    assert ca["synonym"]["concept_recall"] == 1.0   # the concept was found, only the name is wrong
+
+
+def test_dropped_easy_field_lowers_recall_not_name_accuracy():
+    backend = copy.deepcopy(load_real())
+    backend["data"]["proposed_schema"]["fields"] = [
+        x for x in backend["data"]["proposed_schema"]["fields"] if x["name"] != "salary"
+    ]
+    ca = client.post("/evaluate", json=backend).json()["schema_metrics"]["category_accuracy"]
+    assert ca["easy"]["concept_recall"] == pytest.approx(3 / 4)
+    assert ca["easy"]["name_accuracy"] == 1.0
+    assert ca["synonym"]["concept_recall"] == 1.0
+
+
+def test_schema_category_totals_agree_with_overall():
+    sm = client.post("/evaluate", json=load_real()).json()["schema_metrics"]
+    ca = sm["category_accuracy"]
+    correct = sum(c["correct"] for c in ca.values())
+    total = sum(c["total"] for c in ca.values())
+    assert correct / total == pytest.approx(sm["proposal_accuracy"]["name_accuracy"])
