@@ -1,0 +1,509 @@
+<!doctype html>
+<!--
+Small page for trying the backend endpoints by hand: /health, /settings,
+/analyze and /normalize. After /analyze, the normalized table is put in the
+/normalize body, so it can be sent without copying it.
+
+CORS only allows http://localhost:5000, so serve the page from that port:
+
+    python -m http.server 5000 --directory backend/tests/ui
+
+and open http://localhost:5000 while the backend runs on port 8000.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>API Tester</title>
+<style>
+  :root {
+    --bg: #f6f7f9; --panel: #ffffff; --text: #1d2330; --muted: #5d6677;
+    --border: #d9dde5; --accent: #2f6fed; --accent-text: #ffffff;
+    --ok: #1a7f4b; --ok-bg: #e3f4ea; --warn: #8a5a00; --warn-bg: #fdf1d8;
+    --err: #b42318; --err-bg: #fde7e4; --code-bg: #f0f2f6;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #12151b; --panel: #1b1f27; --text: #e6e9ef; --muted: #9aa3b2;
+      --border: #2e3440; --accent: #5b8cff; --accent-text: #0d1117;
+      --ok: #5fd39a; --ok-bg: #133325; --warn: #f2c66d; --warn-bg: #3a2e12;
+      --err: #ff8a7a; --err-bg: #3d1a17; --code-bg: #141820;
+    }
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 14px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  main { max-width: 1100px; margin: 0 auto; padding: 24px 16px 64px; }
+  header { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin-bottom: 16px; }
+  h1 { font-size: 20px; margin: 0; flex: 1 1 auto; }
+  h2 { font-size: 15px; margin: 0 0 12px; display: flex; gap: 8px; align-items: center; }
+  h3 { font-size: 13px; margin: 16px 0 4px; }
+  section {
+    background: var(--panel); border: 1px solid var(--border);
+    border-radius: 10px; padding: 16px; margin-bottom: 16px;
+  }
+  label { display: block; font-weight: 600; margin: 10px 0 4px; }
+  input[type=text], select, textarea {
+    width: 100%; font: inherit; color: inherit; background: var(--bg);
+    border: 1px solid var(--border); border-radius: 6px; padding: 6px 8px;
+  }
+  textarea { font: 12px/1.4 ui-monospace, Consolas, monospace; }
+  #base-url { width: 260px; max-width: 100%; }
+  button, .button {
+    display: inline-block; font: inherit; font-weight: 600; text-decoration: none;
+    border: 1px solid var(--accent); background: var(--accent); color: var(--accent-text);
+    border-radius: 6px; padding: 6px 14px; cursor: pointer;
+  }
+  button.secondary { background: transparent; color: var(--accent); }
+  button:disabled { opacity: .5; cursor: default; }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 12px; }
+  .method {
+    font: 600 11px ui-monospace, Consolas, monospace; padding: 2px 6px; border-radius: 4px;
+    background: var(--code-bg); border: 1px solid var(--border);
+  }
+  .muted { color: var(--muted); }
+  .badge { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; }
+  .ok { color: var(--ok); background: var(--ok-bg); }
+  .warn { color: var(--warn); background: var(--warn-bg); }
+  .err { color: var(--err); background: var(--err-bg); }
+  .status { margin-top: 12px; padding: 8px 10px; border-radius: 6px; }
+  .scroll { overflow: auto; max-height: 420px; border: 1px solid var(--border); border-radius: 6px; }
+  table { border-collapse: collapse; width: 100%; font-size: 13px; }
+  th, td { text-align: left; padding: 4px 8px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+  th { position: sticky; top: 0; background: var(--panel); }
+  pre {
+    margin: 8px 0 0; padding: 10px; background: var(--code-bg); border-radius: 6px;
+    overflow: auto; max-height: 360px; font-size: 12px;
+  }
+  ul { margin: 6px 0 0; padding-left: 20px; }
+  details { margin-top: 10px; }
+  summary { cursor: pointer; color: var(--muted); }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Normalization API tester</h1>
+    <input id="base-url" type="text" value="http://localhost:8000" aria-label="Backend URL">
+    <span id="health" class="badge">checking…</span>
+  </header>
+  <div id="origin-warning"></div>
+
+  <section>
+    <h2><span class="method">GET</span> /settings</h2>
+    <button id="settings-run" class="secondary">Load settings</button>
+    <div id="settings-out"></div>
+  </section>
+
+  <section>
+    <h2><span class="method">POST</span> /analyze</h2>
+    <label for="file">CSV file <span id="file-hint" class="muted"></span></label>
+    <input id="file" type="file" accept=".csv,text/csv">
+    <label for="domain">Domain</label>
+    <select id="domain"><option value="">None</option></select>
+    <label for="context">Context <span id="context-count" class="muted"></span></label>
+    <textarea id="context" rows="2" placeholder="Optional notes about the file"></textarea>
+    <div class="row">
+      <button id="analyze-run">Analyze</button>
+      <button id="analyze-cancel" class="secondary" hidden>Cancel</button>
+      <span id="analyze-timer" class="muted"></span>
+    </div>
+    <div id="analyze-out"></div>
+  </section>
+
+  <section>
+    <h2><span class="method">POST</span> /normalize</h2>
+    <p class="muted">
+      Filled in after /analyze. A pasted /analyze response also works: it is
+      reduced to <code>data.normalized</code> before it is sent.
+    </p>
+    <textarea id="normalize-body" rows="10" spellcheck="false"
+      placeholder='{"columns": [...], "rows": [...], "filename": "data.csv"}'></textarea>
+    <div class="row"><button id="normalize-run">Send to /normalize</button></div>
+    <div id="normalize-out"></div>
+  </section>
+</main>
+
+<script>
+const ALLOWED_ORIGINS = ["http://localhost:5000", "http://127.0.0.1:5000"];
+const PREVIEW_ROWS = 50;
+const BASE_URL_KEY = "api-tester-base-url";
+
+const $ = (id) => document.getElementById(id);
+
+let maxContextLength = null;
+let analyzeController = null;
+let csvUrl = null;
+
+function el(tag, props = {}, ...children) {
+  const node = Object.assign(document.createElement(tag), props);
+  node.append(...children.filter((child) => child != null));
+  return node;
+}
+
+function baseUrl() {
+  return $("base-url").value.trim().replace(/\/+$/, "");
+}
+
+// Returns the response and its body: parsed JSON when the backend sends
+// JSON, text otherwise (the CSV from /normalize).
+async function call(path, options = {}) {
+  let response;
+
+  try {
+    response = await fetch(baseUrl() + path, options);
+  } catch (error) {
+    if (error.name === "AbortError") throw error;
+
+    throw new Error(
+      `Could not reach ${baseUrl()}. Check that the backend is running and ` +
+      `that this page is open at ${ALLOWED_ORIGINS[0]}, the origin CORS allows.`
+    );
+  }
+
+  const type = response.headers.get("content-type") || "";
+  const body = type.includes("json") ? await response.json() : await response.text();
+
+  return { response, body };
+}
+
+function statusLine(response, body, extra = "") {
+  const message = body && typeof body === "object" ? body.message : "";
+
+  return el(
+    "div",
+    { className: `status ${response.ok ? "ok" : "err"}` },
+    `HTTP ${response.status}${message ? ` · ${message}` : ""}${extra}`,
+  );
+}
+
+function errorBox(message) {
+  return el("div", { className: "status err" }, message);
+}
+
+// A 422 lists each part of the request that was wrong.
+function validationErrors(body) {
+  const errors = body && Array.isArray(body.data) ? body.data : [];
+
+  if (!errors.length) return null;
+
+  return el("ul", {}, ...errors.map(
+    (error) => el("li", {}, `${(error.loc || []).join(".")}: ${error.msg}`),
+  ));
+}
+
+function rawJson(body, open = false) {
+  return el(
+    "details",
+    { open },
+    el("summary", {}, "Raw response"),
+    el("pre", {}, JSON.stringify(body, null, 2)),
+  );
+}
+
+function table(headers, rows) {
+  return el("div", { className: "scroll" }, el(
+    "table",
+    {},
+    el("thead", {}, el("tr", {}, ...headers.map((header) => el("th", {}, header)))),
+    el("tbody", {}, ...rows.map(
+      (row) => el("tr", {}, ...row.map((cell) => el("td", {}, cell ?? ""))),
+    )),
+  ));
+}
+
+function showErrorResponse(out, response, body) {
+  out.append(statusLine(response, body));
+
+  const errors = validationErrors(body);
+
+  if (errors) out.append(errors);
+
+  out.append(rawJson(body));
+}
+
+async function checkHealth() {
+  const badge = $("health");
+
+  try {
+    const { response } = await call("/health");
+
+    badge.className = `badge ${response.ok ? "ok" : "err"}`;
+    badge.textContent = response.ok ? "backend up" : `health: HTTP ${response.status}`;
+  } catch {
+    badge.className = "badge err";
+    badge.textContent = "backend unreachable";
+  }
+}
+
+async function loadSettings() {
+  const out = $("settings-out");
+  out.replaceChildren();
+
+  try {
+    const { response, body } = await call("/settings");
+
+    if (!response.ok) {
+      showErrorResponse(out, response, body);
+      return;
+    }
+
+    out.append(statusLine(response, body), rawJson(body));
+    applySettings(body.data);
+  } catch (error) {
+    out.append(errorBox(error.message));
+  }
+}
+
+// The limits are shown but not enforced, so the backend's own checks can
+// be tried too.
+function applySettings(settings) {
+  const selected = $("domain").value;
+
+  $("domain").replaceChildren(
+    el("option", { value: "" }, "None"),
+    ...settings.domains.map((domain) => el("option", { value: domain }, domain)),
+  );
+  $("domain").value = settings.domains.includes(selected) ? selected : "";
+  $("file-hint").textContent = `(max ${settings.max_file_size_mb} MB)`;
+
+  maxContextLength = settings.max_context_length;
+  updateContextCount();
+}
+
+function updateContextCount() {
+  const length = $("context").value.length;
+  const counter = $("context-count");
+
+  counter.textContent = maxContextLength ? `${length} / ${maxContextLength}` : "";
+  counter.className = maxContextLength && length > maxContextLength ? "badge err" : "muted";
+}
+
+async function analyze() {
+  const out = $("analyze-out");
+  const file = $("file").files[0];
+
+  out.replaceChildren();
+
+  if (!file) {
+    out.append(errorBox("Choose a CSV file first."));
+    return;
+  }
+
+  const form = new FormData();
+  form.append("file", file);
+
+  if ($("domain").value) form.append("domain", $("domain").value);
+  if ($("context").value.trim()) form.append("context", $("context").value);
+
+  const started = Date.now();
+  const seconds = () => Math.round((Date.now() - started) / 1000);
+  const timer = setInterval(() => {
+    $("analyze-timer").textContent = `Waiting for /analyze… ${seconds()} s`;
+  }, 500);
+
+  analyzeController = new AbortController();
+  setAnalyzing(true);
+
+  try {
+    const { response, body } = await call("/analyze", {
+      method: "POST",
+      body: form,
+      signal: analyzeController.signal,
+    });
+
+    if (!response.ok) {
+      showErrorResponse(out, response, body);
+      return;
+    }
+
+    out.append(statusLine(response, body));
+    showReport(out, body.data);
+    out.append(rawJson(body));
+    fillNormalizeBody(body.data.normalized, file.name);
+  } catch (error) {
+    out.append(errorBox(
+      error.name === "AbortError"
+        ? "Cancelled. The backend may still finish its Gemini call."
+        : error.message,
+    ));
+  } finally {
+    clearInterval(timer);
+    $("analyze-timer").textContent = `Took ${seconds()} s`;
+    setAnalyzing(false);
+  }
+}
+
+function setAnalyzing(busy) {
+  $("analyze-run").disabled = busy;
+  $("analyze-cancel").hidden = !busy;
+}
+
+function showReport(out, report) {
+  const summary = report.summary;
+  const time = report.time || {};
+
+  out.append(
+    el(
+      "p",
+      {},
+      `${summary.rows} rows · ${summary.mapped_columns} of ${summary.source_columns} ` +
+      `columns mapped · ${summary.review_required} to review · ` +
+      `${summary.warnings} warnings · ${report.model}`,
+    ),
+    el(
+      "p",
+      { className: "muted" },
+      `Preprocessing ${time.preprocessing_ms} ms · Gemini ${time.gemini_ms} ms · ` +
+      `Postprocessing ${time.postprocessing_ms} ms`,
+    ),
+    el("h3", {}, "Mappings"),
+    table(
+      ["Source", "Target", "dtype", "Confidence", "Status", "Reason"],
+      report.mappings.map((mapping) => [
+        mapping.source,
+        mapping.target,
+        mapping.dtype ?? "none",
+        mapping.confidence.toFixed(2),
+        el(
+          "span",
+          { className: `badge ${mapping.status === "high_confidence" ? "ok" : "warn"}` },
+          mapping.status.replace("_", " "),
+        ),
+        mapping.reason,
+      ]),
+    ),
+  );
+
+  if (report.warnings.length) {
+    out.append(
+      el("h3", {}, "Warnings"),
+      el("ul", {}, ...report.warnings.map((warning) => el("li", {}, warning))),
+    );
+  }
+
+  const { columns, rows } = report.normalized;
+
+  out.append(
+    el("h3", {}, `Normalized table (first ${Math.min(PREVIEW_ROWS, rows.length)} of ${rows.length} rows)`),
+    table(columns, rows.slice(0, PREVIEW_ROWS).map((row) => columns.map((column) => row[column]))),
+  );
+}
+
+function fillNormalizeBody(normalized, filename) {
+  $("normalize-body").value = JSON.stringify({ ...normalized, filename }, null, 2);
+  $("normalize-out").replaceChildren(
+    el("p", { className: "muted" }, "Body filled from /analyze. Send it to get the CSV."),
+  );
+}
+
+async function normalize() {
+  const out = $("normalize-out");
+  out.replaceChildren();
+
+  let body;
+
+  try {
+    body = JSON.parse($("normalize-body").value);
+  } catch (error) {
+    out.append(errorBox(`The body is not valid JSON: ${error.message}`));
+    return;
+  }
+
+  // A full /analyze response, its data or {"normalized": ...} is reduced to
+  // the table, and the box shows what is actually sent.
+  const normalized = body?.data?.normalized ?? body?.normalized;
+
+  if (normalized) {
+    body = { ...normalized, filename: body.filename };
+    $("normalize-body").value = JSON.stringify(body, null, 2);
+  }
+
+  try {
+    const { response, body: result } = await call("/normalize", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+
+    if (!response.ok) {
+      showErrorResponse(out, response, result);
+      return;
+    }
+
+    if (csvUrl) URL.revokeObjectURL(csvUrl);
+
+    const name = downloadName(body.filename);
+    const lines = result.split(/\r?\n/);
+
+    csvUrl = URL.createObjectURL(new Blob([result], { type: "text/csv;charset=utf-8" }));
+
+    out.append(
+      statusLine(response, null, ` · ${body.rows.length} rows as CSV`),
+      el("div", { className: "row" }, el(
+        "a",
+        { className: "button", href: csvUrl, download: name },
+        `Download ${name}`,
+      )),
+      el("pre", {}, lines.slice(0, 15).join("\n") + (lines.length > 15 ? "\n…" : "")),
+    );
+  } catch (error) {
+    out.append(errorBox(error.message));
+  }
+}
+
+// The name the backend puts in Content-Disposition, which CORS does not let
+// the page read.
+function downloadName(filename) {
+  const base = (filename || "data").split(/[\\/]/).pop();
+  const dot = base.lastIndexOf(".");
+  const stem = dot > 0 ? base.slice(0, dot) : base;
+
+  return `${stem.replace(/[^A-Za-z0-9_.-]/g, "_") || "data"}_normalized.csv`;
+}
+
+function warnAboutOrigin() {
+  if (ALLOWED_ORIGINS.includes(location.origin)) return;
+
+  $("origin-warning").append(errorBox(
+    `This page is open at ${location.origin}, but CORS only allows ` +
+    `${ALLOWED_ORIGINS.join(" and ")}, so the browser will block every request. ` +
+    "Serve it with: python -m http.server 5000 --directory backend/tests/ui",
+  ));
+}
+
+function connect() {
+  try {
+    localStorage.setItem(BASE_URL_KEY, baseUrl());
+  } catch {
+    // Storage can be blocked; the URL then resets on reload.
+  }
+
+  checkHealth();
+  loadSettings();
+}
+
+try {
+  const saved = localStorage.getItem(BASE_URL_KEY);
+
+  if (saved) $("base-url").value = saved;
+} catch {
+  // Keep the default URL.
+}
+
+$("base-url").addEventListener("change", connect);
+$("settings-run").addEventListener("click", loadSettings);
+$("context").addEventListener("input", updateContextCount);
+$("analyze-run").addEventListener("click", analyze);
+$("analyze-cancel").addEventListener("click", () => analyzeController?.abort());
+$("normalize-run").addEventListener("click", normalize);
+
+warnAboutOrigin();
+checkHealth();
+loadSettings();
+</script>
+</body>
+</html>

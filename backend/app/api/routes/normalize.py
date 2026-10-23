@@ -1,51 +1,53 @@
-"""
-API route that returns the normalized data as a CSV download.
 
-All normalization is done by /analyze. This route only writes the table it is
-given as CSV: the frontend sends back `data.normalized` from /analyze, with
-the original file name if it wants the download to be named after it.
 """
+API route that downloads a previously normalized table as CSV.
 
+The table is retrieved using the download_id returned by /analyze.
+This endpoint does not accept a request body.
+"""
 
 import re
 from pathlib import Path
 
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import Response
-from pydantic import BaseModel, Field
 
+from app.core.download_store import get_normalized_data
 from app.postprocessing.export import export_csv
-
 
 router = APIRouter()
 
 
-class NormalizedData(BaseModel):
-    columns: list[str] = Field(min_length=1)
-    rows: list[dict[str, str | None]]
-    # Name of the uploaded file, used to name the download.
-    filename: str | None = None
+@router.get("/normalize/{download_id}")
+def normalize(download_id: str) -> Response:
+    stored_data = get_normalized_data(download_id)
 
-
-@router.post("/normalize")
-def normalize(data: NormalizedData) -> Response:
-    if len(set(data.columns)) != len(data.columns):
+    if stored_data is None:
         raise HTTPException(
-            status_code=422,
+            status_code=404,
             detail=(
-                "Column names must be unique. Send the normalized table "
-                "from /analyze as it is."
+                "The download was not found or has expired. "
+                "Run /analyze again to generate a new download."
             ),
         )
 
-    content = export_csv(data.columns, data.rows)
+    if len(set(stored_data.columns)) != len(stored_data.columns):
+        raise HTTPException(
+            status_code=500,
+            detail="The stored normalized table contains duplicate columns.",
+        )
+
+    content = export_csv(
+        stored_data.columns,
+        stored_data.rows,
+    )
 
     return Response(
         content=content.encode("utf-8"),
         media_type="text/csv; charset=utf-8",
         headers={
             "Content-Disposition": (
-                f'attachment; filename="{_output_filename(data.filename)}"'
+                f'attachment; filename="{_output_filename(stored_data.filename)}"'
             ),
         },
     )
@@ -54,7 +56,7 @@ def normalize(data: NormalizedData) -> Response:
 def _output_filename(filename: str | None) -> str:
     stem = Path(filename or "data").stem
 
-    # Only plain characters, so the name is safe inside the header.
+    # Restrict the filename to safe characters for the response header.
     safe_stem = re.sub(r"[^A-Za-z0-9_.-]", "_", stem) or "data"
 
     return f"{safe_stem}_normalized.csv"
