@@ -5,6 +5,14 @@ class CategoryAccuracy(BaseModel):
     correct: int
     total: int
 
+class CategorySchemaAccuracy(BaseModel):
+    name_accuracy: float | None    # None when no proposed field falls in this category
+    correct: int
+    total: int
+    concept_recall: float | None   # None when the benchmark has no concepts in this category
+    covered: int
+    concept_total: int             # benchmark sources in this category
+
 class GroundTruthItem(BaseModel):
     source_field: str
     ground_truth_schema_field: str
@@ -69,6 +77,7 @@ class SchemaConsistency(BaseModel):
 class SchemaMetrics(BaseModel):
     proposal_accuracy: SchemaProposalAccuracy
     consistency: SchemaConsistency
+    category_accuracy: dict[str, CategorySchemaAccuracy]
 
 class EvaluationResponse(BaseModel):
     model: str

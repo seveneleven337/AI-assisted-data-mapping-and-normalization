@@ -12,6 +12,7 @@ from app.services.mapping_results import build_mapping_results
 from app.services.unmapped_sources import find_unmapped_sources
 from app.services.schema_consistency import calculate_schema_consistency
 from app.services.schema_proposal_accuracy import calculate_schema_proposal_accuracy
+from app.services.schema_category_accuracy import calculate_schema_category_accuracy
 
 router = APIRouter()
 
@@ -25,9 +26,11 @@ def evaluate(backend: BackendResponse) -> EvaluationResponse:
     schema = backend.data.proposed_schema
     schema_metrics = None
     if schema is not None:
+        proposal = calculate_schema_proposal_accuracy(schema, truth)
         schema_metrics = SchemaMetrics(
-            proposal_accuracy=calculate_schema_proposal_accuracy(schema, truth),
+            proposal_accuracy=proposal,
             consistency=calculate_schema_consistency(mappings, schema),
+            category_accuracy=calculate_schema_category_accuracy(proposal.field_results, categories),
         )
     return EvaluationResponse(
         model=backend.data.model,
