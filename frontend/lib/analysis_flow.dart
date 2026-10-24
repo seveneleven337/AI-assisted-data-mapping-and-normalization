@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 
 import 'api_service.dart';
 import 'download_screen.dart';
+import 'evaluation_api.dart';
+import 'evaluation_results_screen.dart';
 import 'normalization_api.dart';
 import 'processing_screen.dart';
 import 'review_screen.dart';
@@ -21,6 +23,7 @@ class AnalysisFlowScreen extends StatefulWidget {
     this.domain,
     this.api,
     this.normalizationApi,
+    this.evaluationApi,
     this.saveCsv,
   }) : assert(fileSize >= 0);
 
@@ -31,6 +34,7 @@ class AnalysisFlowScreen extends StatefulWidget {
   /// Optional service injection for offline tests.
   final AnalysisApi? api;
   final NormalizationApi? normalizationApi;
+  final EvaluationApi? evaluationApi;
 
   /// Return false if saving was cancelled. On web, true means download requested.
   final Future<bool> Function(NormalizedCsv csv)? saveCsv;
@@ -55,13 +59,20 @@ class _AnalysisFlowScreenState extends State<AnalysisFlowScreen> {
   bool _exitInProgress = false;
   bool _allowPop = false;
   bool _didPop = false;
-  Uint8List? _inputBytes;
+  String? _downloadId;
   NormalizedCsv? _csv;
-  int? _sourceColumnCount;
+  int? _outputColumnCount;
+  bool _downloadExpired = false;
   bool _showDownload = false;
   bool _isPreparingCsv = false;
   bool _isSaving = false;
   bool _downloadRequested = false;
+  Map<String, dynamic>? _analysisResponse;
+  EvaluationResult? _evaluationResult;
+  String? _evaluationError;
+  bool _showEvaluation = false;
+  bool _isEvaluating = false;
+  static const _evaluationApiUrl = String.fromEnvironment('EVALUATION_API_URL');
 
   @override
   void initState() {
@@ -111,8 +122,6 @@ class _AnalysisFlowScreenState extends State<AnalysisFlowScreen> {
       // Reflect the bytes actually read if the file changed after selection.
       setState(() {
         _fileSize = bytes.lengthInBytes;
-        // Retain this exact input for /normalize, even if a local file changes.
-        _inputBytes = bytes;
       });
       final api = widget.api ?? _createApi();
       final response = await api.analyze(
@@ -124,12 +133,24 @@ class _AnalysisFlowScreenState extends State<AnalysisFlowScreen> {
 
       // Do not enable Continue until the full proposal has been validated.
       final proposal = AnalysisProposal.fromJson(response);
-      final summary = response['data']['summary'];
-      final columnCount = summary is Map ? summary['source_columns'] : null;
+      final data = response['data'];
+      final downloadId = data is Map ? data['download_id'] : null;
+      if (downloadId is! String || downloadId.trim().isEmpty) {
+        throw const FormatException(
+          'The backend did not return a download ID. '
+          'Check that the updated backend is running, then start a new run.',
+        );
+      }
+      final normalized = data is Map ? data['normalized'] : null;
+      final columns = normalized is Map ? normalized['columns'] : null;
       setState(() {
         _proposal = proposal;
-        _sourceColumnCount = columnCount is int && columnCount >= 0
-            ? columnCount
+        _analysisResponse = response;
+        _downloadId = downloadId.trim();
+        _downloadExpired = false;
+        _outputColumnCount =
+            columns is List && columns.every((column) => column is String)
+            ? columns.length
             : null;
         _status = ProcessingStatus.complete;
       });
@@ -140,13 +161,16 @@ class _AnalysisFlowScreenState extends State<AnalysisFlowScreen> {
     } catch (_) {
       _fail('Analysis could not finish. Return to upload to start a new run.');
     }
-    // Export is a separate request made only after Continue to download.
+    // /analyze already normalized the values. Continue downloads that result.
   }
 
   void _fail(String message) {
     if (!_canAcceptResult) return;
     setState(() {
       _proposal = null;
+      _analysisResponse = null;
+      _downloadId = null;
+      _outputColumnCount = null;
       _errorMessage = message;
       _status = ProcessingStatus.failed;
     });
@@ -163,20 +187,96 @@ class _AnalysisFlowScreenState extends State<AnalysisFlowScreen> {
     setState(() => _showReview = true);
   }
 
-  Future<void> _prepareDownload() async {
-    final proposal = _proposal;
-    final bytes = _inputBytes;
+  EvaluationApi _createEvaluationApi() {
+    // Docker proxies this frontend path to the evaluation service.
+    final url = _evaluationApiUrl.trim().isNotEmpty
+        ? Uri.parse(_evaluationApiUrl.trim())
+        : kIsWeb
+        ? Uri.base.resolve('/evaluation-api/evaluate')
+        : Uri.parse('http://localhost:8001/evaluate');
+    return EvaluationApi(evaluateUrl: url);
+  }
+
+  Future<void> _evaluateResult() async {
+    final response = _analysisResponse;
     if (!_canAcceptResult ||
         _exitInProgress ||
         _isPreparingCsv ||
         _isSaving ||
         !_showReview ||
+        response == null) {
+      return;
+    }
+    setState(() => _showEvaluation = true);
+    if (_evaluationResult != null || _isEvaluating) return;
+    ScaffoldMessenger.of(context).hideCurrentSnackBar();
+    setState(() {
+      _isEvaluating = true;
+      _evaluationError = null;
+    });
+    try {
+      final request = EvaluationRequest.fromAnalysis(response);
+      final api = widget.evaluationApi ?? _createEvaluationApi();
+      final result = await api.evaluate(request);
+      if (!_canAcceptResult) return;
+      setState(() => _evaluationResult = result);
+    } on EvaluationApiException catch (error) {
+      if (_canAcceptResult) setState(() => _evaluationError = error.message);
+    } on FormatException {
+      if (_canAcceptResult) {
+        setState(
+          () => _evaluationError =
+              'This analysis result is missing valid information for evaluation. '
+              'Your review and CSV download are still available.',
+        );
+      }
+    } on ArgumentError {
+      if (_canAcceptResult) {
+        setState(
+          () => _evaluationError =
+              'The evaluation address is not configured correctly.',
+        );
+      }
+    } catch (_) {
+      if (_canAcceptResult) {
+        setState(
+          () => _evaluationError =
+              'Evaluation could not finish. You can try again or return to review.',
+        );
+      }
+    } finally {
+      if (_canAcceptResult) setState(() => _isEvaluating = false);
+    }
+  }
+
+  void _backFromEvaluation() {
+    if (!_canAcceptResult || _exitInProgress || _isPreparingCsv || _isSaving) {
+      return;
+    }
+    setState(() {
+      _showEvaluation = false;
+      _showDownload = false;
+    });
+  }
+
+  Future<void> _prepareDownload() async {
+    final proposal = _proposal;
+    final downloadId = _downloadId;
+    if (!_canAcceptResult ||
+        _exitInProgress ||
+        _isPreparingCsv ||
+        _isSaving ||
+        _downloadExpired ||
+        !_showReview ||
         proposal == null ||
-        bytes == null) {
+        downloadId == null) {
       return;
     }
     if (_csv != null) {
-      setState(() => _showDownload = true);
+      setState(() {
+        _showDownload = true;
+        _showEvaluation = false;
+      });
       return;
     }
     ScaffoldMessenger.of(context).hideCurrentSnackBar();
@@ -186,29 +286,25 @@ class _AnalysisFlowScreenState extends State<AnalysisFlowScreen> {
           widget.normalizationApi ??
           NormalizationApi(normalizeUrl: _backendUrl('normalize'));
       final csv = await api.normalize(
+        downloadId: downloadId,
         fileName: widget.file.name,
-        fileBytes: bytes,
-        mappings: proposal.fields
-            .map(
-              (field) => {
-                'source': field.sourceField,
-                'target': field.proposedField,
-              },
-            )
-            .toList(),
       );
       if (!_canAcceptResult) return;
       setState(() {
         _csv = csv;
         _showDownload = true;
+        _showEvaluation = false;
       });
     } on NormalizationApiException catch (error) {
+      if (_canAcceptResult && error.statusCode == 404) {
+        setState(() => _downloadExpired = true);
+      }
       _showMessage(error.message);
     } on AnalysisApiException catch (error) {
       _showMessage(error.message);
     } catch (_) {
       _showMessage(
-        'Could not create the CSV. Your mapping results are still available.',
+        'Could not download the CSV. Your mapping results are still available.',
       );
     } finally {
       if (_canAcceptResult) setState(() => _isPreparingCsv = false);
@@ -279,7 +375,10 @@ class _AnalysisFlowScreenState extends State<AnalysisFlowScreen> {
     setState(() => _exitInProgress = true);
     var leave = _status == ProcessingStatus.failed || _downloadRequested;
     if (!leave) {
-      final pending = _status == ProcessingStatus.analyzing || _isPreparingCsv;
+      final pending =
+          _status == ProcessingStatus.analyzing ||
+          _isPreparingCsv ||
+          _isEvaluating;
       leave =
           await showDialog<bool>(
             context: context,
@@ -344,13 +443,31 @@ class _AnalysisFlowScreenState extends State<AnalysisFlowScreen> {
     final csv = _csv;
     final busy = _exitInProgress || _isPreparingCsv || _isSaving;
     final Widget screen;
-    if (_showDownload && csv != null && proposal != null) {
+    if (_showEvaluation) {
+      screen = EvaluationResultsScreen(
+        fileName: widget.file.name,
+        result: _evaluationResult,
+        isLoading: _isEvaluating,
+        errorMessage: _evaluationError,
+        isPreparingDownload: _isPreparingCsv,
+        downloadError: _downloadExpired
+            ? 'This download has expired. Start a new run to generate it again.'
+            : null,
+        onRetry: busy || _isEvaluating ? null : _evaluateResult,
+        onBackToReview: busy ? null : _backFromEvaluation,
+        onDownload: busy || _isEvaluating || _downloadExpired
+            ? null
+            : _prepareDownload,
+        onStartNewRun: busy ? null : _returnToUpload,
+        onHome: busy ? null : () => _returnToUpload(goHome: true),
+      );
+    } else if (_showDownload && csv != null && proposal != null) {
       screen = DownloadScreen(
         sourceFileName: widget.file.name,
         outputFileName: csv.fileName,
         outputFileSize: csv.bytes.length,
-        // Export retains unmapped columns as well as the mapped columns.
-        fieldCount: _sourceColumnCount,
+        // Normalization can add columns, such as a separate currency field.
+        fieldCount: _outputColumnCount,
         reviewRequiredCount: proposal.fields
             .where((field) => field.reviewRequired)
             .length,
@@ -360,18 +477,27 @@ class _AnalysisFlowScreenState extends State<AnalysisFlowScreen> {
         onBack: busy ? null : _backToReview,
         onHome: busy ? null : () => _returnToUpload(goHome: true),
         onStartNewRun: busy ? null : _returnToUpload,
+        onEvaluate: busy || _isEvaluating ? null : _evaluateResult,
       );
     } else if (_showReview && proposal != null) {
       screen = ReviewScreen(
         fileName: widget.file.name,
         fileSize: _fileSize,
         fields: proposal.fields,
-        warnings: proposal.warnings,
-        previewNote: proposal.previewNote,
+        warnings: [
+          ...proposal.warnings,
+          if (_downloadExpired)
+            'This download has expired or is no longer available. '
+                'Start a new run to generate it again.',
+        ],
+        previewNote: 'The download uses the normalized data from this run.',
         reviewThreshold: proposal.reviewThreshold,
         onStartNewRun: busy ? null : _returnToUpload,
-        onContinueToDownload: busy ? null : _prepareDownload,
-        // Evaluation is connected separately when its API contract is ready.
+        onContinueToDownload: busy || _downloadExpired
+            ? null
+            : _prepareDownload,
+        onEvaluateResult: busy || _isEvaluating ? null : _evaluateResult,
+        onEvaluate: busy || _isEvaluating ? null : _evaluateResult,
       );
     } else {
       screen = ProcessingScreen(
@@ -391,6 +517,8 @@ class _AnalysisFlowScreenState extends State<AnalysisFlowScreen> {
       onPopInvokedWithResult: (didPop, result) {
         if (didPop) {
           _didPop = true;
+        } else if (_showEvaluation && !_isPreparingCsv && !_isSaving) {
+          _backFromEvaluation();
         } else if (_showDownload && !_isSaving) {
           _backToReview();
         } else {
@@ -411,7 +539,7 @@ class _AnalysisFlowScreenState extends State<AnalysisFlowScreen> {
                     children: [
                       CircularProgressIndicator(color: Color(0xFF00858A)),
                       SizedBox(height: 16),
-                      Text('Creating your CSV…'),
+                      Text('Preparing your download…'),
                     ],
                   ),
                 ),

@@ -13,7 +13,6 @@ class NormalizationApiException implements Exception {
   String toString() => message;
 }
 
-/// The actual CSV returned by the backend, ready for the download screen.
 class NormalizedCsv {
   const NormalizedCsv({required this.fileName, required this.bytes});
 
@@ -21,8 +20,7 @@ class NormalizedCsv {
   final Uint8List bytes;
 }
 
-/// Sends the original CSV and the reviewed mappings to POST /normalize.
-/// This endpoint returns CSV bytes rather than the JSON used by /analyze.
+/// Downloads the CSV already created by /analyze.
 class NormalizationApi {
   NormalizationApi({
     required this.normalizeUrl,
@@ -32,6 +30,7 @@ class NormalizationApi {
     if (!['http', 'https'].contains(normalizeUrl.scheme) ||
         normalizeUrl.host.isEmpty ||
         normalizeUrl.userInfo.isNotEmpty ||
+        normalizeUrl.hasQuery ||
         normalizeUrl.hasFragment) {
       throw ArgumentError('Provide the complete HTTP or HTTPS normalize URL.');
     }
@@ -45,50 +44,39 @@ class NormalizationApi {
   final http.Client Function() _clientFactory;
 
   Future<NormalizedCsv> normalize({
+    required String downloadId,
     required String fileName,
-    required Uint8List fileBytes,
-    required List<Map<String, String>> mappings,
   }) async {
-    if (!fileName.toLowerCase().endsWith('.csv')) {
-      throw const NormalizationApiException('Please select a CSV file.');
-    }
-    if (fileBytes.isEmpty) {
-      throw const NormalizationApiException('The selected file is empty.');
-    }
-    if (mappings.any(
-      (mapping) =>
-          mapping['source']?.trim().isNotEmpty != true ||
-          mapping['target']?.trim().isNotEmpty != true,
-    )) {
+    final id = downloadId.trim();
+    if (id.isEmpty) {
       throw const NormalizationApiException(
-        'A mapping is missing its original or proposed field name.',
+        'No download ID was returned. Start a new run to generate your file.',
       );
     }
 
-    final request = http.MultipartRequest('POST', normalizeUrl)
-      ..headers['Accept'] = 'text/csv, application/json'
-      ..fields['mappings'] = jsonEncode(mappings)
-      ..files.add(
-        http.MultipartFile.fromBytes(
-          'file',
-          fileBytes,
-          filename: fileName,
-          contentType: http.MediaType('text', 'csv'),
-        ),
-      );
-
-    // MultipartRequest supplies the Content-Type boundary automatically.
+    final segments = List<String>.of(normalizeUrl.pathSegments);
+    while (segments.isNotEmpty && segments.last.isEmpty) {
+      segments.removeLast();
+    }
+    final url = normalizeUrl.replace(pathSegments: [...segments, id]);
     final client = _clientFactory();
+
     try {
       final response = await client
-          .send(request)
-          .then(http.Response.fromStream)
+          .get(url, headers: {'Accept': 'text/csv, application/json'})
           .timeout(timeout);
 
+      if (response.statusCode == 404) {
+        throw const NormalizationApiException(
+          'This download has expired or is no longer available. '
+          'Start a new run to generate it again.',
+          statusCode: 404,
+        );
+      }
       if (response.statusCode < 200 || response.statusCode >= 300) {
         throw NormalizationApiException(
           _errorMessage(response.bodyBytes) ??
-              'The backend could not create the CSV '
+              'The backend could not download the CSV '
                   '(HTTP ${response.statusCode}).',
           statusCode: response.statusCode,
         );
@@ -121,11 +109,11 @@ class NormalizationApi {
       );
     } on TimeoutException {
       throw const NormalizationApiException(
-        'Creating the CSV took too long. Your analysis results are still available.',
+        'Downloading the CSV took too long. Please try again.',
       );
     } on http.ClientException {
       throw const NormalizationApiException(
-        'Could not reach the backend to create the CSV. '
+        'Could not reach the backend to download the CSV. '
         'Check that it is running, then try again.',
       );
     } finally {
@@ -134,7 +122,6 @@ class NormalizationApi {
   }
 
   static String _outputFileName(String? disposition, String sourceName) {
-    // The current backend returns a plain ASCII filename in this header.
     final match = RegExp(
       r'(?:^|;)\s*filename\s*=\s*"?([^";]+)"?',
       caseSensitive: false,
@@ -148,10 +135,11 @@ class NormalizationApi {
       return name;
     }
 
-    // Browsers cannot read Content-Disposition unless CORS exposes it.
-    // Use the backend's naming rule when that header is unavailable.
+    // Fall back to the original filename when the browser hides the header.
     final baseName = sourceName.replaceAll('\\', '/').split('/').last;
-    final stem = baseName.substring(0, baseName.length - 4);
+    final stem = baseName.toLowerCase().endsWith('.csv')
+        ? baseName.substring(0, baseName.length - 4)
+        : baseName;
     final safeStem = stem.replaceAll(RegExp(r'[^A-Za-z0-9_.-]'), '_');
     return '${safeStem.isEmpty ? 'data' : safeStem}_normalized.csv';
   }

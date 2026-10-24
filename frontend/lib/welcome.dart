@@ -229,7 +229,7 @@ class WelcomeScreen extends StatelessWidget {
                 _buildIntroduction(
                   title: 'Evaluate results',
                   description:
-                      'Compare a normalized CSV with a ground truth file.',
+                      'After normalization, check mappings against the built-in HR reference.',
                 ),
               ],
             ),
