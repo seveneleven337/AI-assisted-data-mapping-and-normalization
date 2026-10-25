@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
+import 'upload_limit_note.dart';
 
 // Converts POST /analyze JSON into the information needed by this screen.
 // This is a proposal; it does not contain a downloadable normalized file.
@@ -982,10 +983,7 @@ class _ReviewScreenState extends State<ReviewScreen> {
           const Spacer(),
           const Divider(color: borderColor),
           const SizedBox(height: 8),
-          Text(
-            'One CSV file at a time.\nUp to 50 MB.',
-            style: _textStyle(12, color: mutedColor),
-          ),
+          UploadLimitNote(style: _textStyle(12, color: mutedColor)),
         ],
       ),
     );

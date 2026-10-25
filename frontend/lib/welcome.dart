@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
+import 'upload_limit_note.dart';
 
 class WelcomeScreen extends StatelessWidget {
   const WelcomeScreen({super.key, this.onNormalize, this.onEvaluate});
@@ -142,10 +143,7 @@ class WelcomeScreen extends StatelessWidget {
           const Spacer(),
           const Divider(color: borderColor),
           const SizedBox(height: 8),
-          Text(
-            'One CSV file at a time.\nUp to 50 MB.',
-            style: _textStyle(12, color: mutedColor),
-          ),
+          UploadLimitNote(style: _textStyle(12, color: mutedColor)),
         ],
       ),
     );
