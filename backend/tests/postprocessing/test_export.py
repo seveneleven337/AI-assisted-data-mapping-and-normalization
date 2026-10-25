@@ -1,36 +1,45 @@
-from app.postprocessing.export import export_csv, renamed_columns
-from app.preprocessing.csv.models import CSVTable
+from app.postprocessing.export import export_csv
 
 
-def test_renamed_columns_keeps_unmapped_names() -> None:
-    assert renamed_columns(
-        ["emp_no", "notes"],
-        {"emp_no": "employee_id"},
-    ) == ["employee_id", "notes"]
-
-
-def test_renamed_columns_keeps_names_unique() -> None:
-    assert renamed_columns(
-        ["emp_no", "staff_id", "salary"],
-        {"emp_no": "employee_id", "staff_id": "employee_id"},
-    ) == [
-        "employee_id (emp_no)",
-        "employee_id (staff_id)",
-        "salary",
-    ]
-
-
-def test_export_csv_renames_columns_and_keeps_values() -> None:
-    table = CSVTable(
-        columns=["emp_no", "notes"],
-        rows=[
-            {"emp_no": "1001", "notes": "likes, commas"},
-            {"emp_no": "1002", "notes": ""},
+def test_export_csv_writes_columns_and_rows_unchanged() -> None:
+    assert export_csv(
+        ["employee_id", "notes"],
+        [
+            {"employee_id": "1001", "notes": "likes, commas"},
+            {"employee_id": "1002", "notes": ""},
         ],
-    )
-
-    assert export_csv(table, {"emp_no": "employee_id"}) == (
+    ) == (
         "employee_id,notes\r\n"
         '1001,"likes, commas"\r\n'
         "1002,\r\n"
+    )
+
+
+def test_export_csv_writes_missing_and_null_cells_as_empty() -> None:
+    assert export_csv(
+        ["employee_id", "notes"],
+        [
+            {"employee_id": "1001"},
+            {"employee_id": None, "notes": "late"},
+        ],
+    ) == (
+        "employee_id,notes\r\n"
+        "1001,\r\n"
+        ",late\r\n"
+    )
+
+
+def test_export_csv_keeps_column_order_and_ignores_extra_keys() -> None:
+    assert export_csv(
+        ["salary", "salary_currency"],
+        [
+            {
+                "salary_currency": "EUR",
+                "salary": "6959",
+                "unknown": "ignored",
+            },
+        ],
+    ) == (
+        "salary,salary_currency\r\n"
+        "6959,EUR\r\n"
     )

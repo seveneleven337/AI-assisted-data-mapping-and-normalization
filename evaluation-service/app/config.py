@@ -1,0 +1,1 @@
+CONFIDENCE_THRESHOLD = 0.95  # >= auto-accept, < human review

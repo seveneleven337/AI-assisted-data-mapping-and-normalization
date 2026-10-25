@@ -1,8 +1,11 @@
 """
 A client for interacting with the Gemini LLM API, it reads the API key and model from environment variables and provides a method to propose normalization based on a given prompt.
 When Gemini answers with an error, the error keeps Gemini's own message and status code, so they can be shown to the user.
+The proposal is returned together with the number of tokens Gemini counted for the request.
 """
 
+
+from dataclasses import dataclass
 
 from google import genai
 from google.genai import errors, types
@@ -24,6 +27,23 @@ class LLMRateLimitError(LLMError):
     """Raised when the language model rate limit has been reached."""
 
 
+@dataclass(frozen=True)
+class TokenUsage:
+    # Thinking tokens are the model's reasoning before it answers. They are
+    # billed as output, like the response tokens.
+    prompt: int
+    response: int
+    thinking: int
+    total: int
+
+
+@dataclass(frozen=True)
+class ProposalResult:
+    proposal: NormalizationProposal
+    # None when Gemini does not report its token usage.
+    tokens: TokenUsage | None
+
+
 class GeminiClient:
     def __init__(self, api_key: str, model: str) -> None:
         if not api_key:
@@ -32,7 +52,7 @@ class GeminiClient:
         self.model = model
         self._client = genai.Client(api_key=api_key)
 
-    async def propose(self, prompt: str) -> NormalizationProposal:
+    async def propose(self, prompt: str) -> ProposalResult:
         config = types.GenerateContentConfig(
             response_mime_type="application/json",
             response_json_schema=(
@@ -60,10 +80,31 @@ class GeminiClient:
             raise LLMError("Gemini returned an empty response.")
 
         try:
-            return NormalizationProposal.model_validate_json(
+            proposal = NormalizationProposal.model_validate_json(
                 response.text
             )
         except ValidationError as exc:
             raise LLMError(
                 "Gemini response does not match the response schema."
             ) from exc
+
+        return ProposalResult(
+            proposal=proposal,
+            tokens=_token_usage(response.usage_metadata),
+        )
+
+
+def _token_usage(
+    usage: types.GenerateContentResponseUsageMetadata | None,
+) -> TokenUsage | None:
+    if usage is None:
+        return None
+
+    # Gemini leaves out counts that do not apply, for example the thinking
+    # tokens of a model that does not think, so they count as 0.
+    return TokenUsage(
+        prompt=usage.prompt_token_count or 0,
+        response=usage.candidates_token_count or 0,
+        thinking=usage.thoughts_token_count or 0,
+        total=usage.total_token_count or 0,
+    )

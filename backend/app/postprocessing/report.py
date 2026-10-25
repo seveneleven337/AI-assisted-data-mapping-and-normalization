@@ -6,18 +6,18 @@ so it can be printed in the terminal.
 The API report combines the proposed schema with the mappings: each mapping
 (source, target, confidence and reason from the design document) also carries
 the dtype and description of its target field. A review status, summary,
-warnings and row preview are added. Fields that no column maps to are reported
-as warnings.
+warnings and the normalized table are added. Fields that no column maps to are
+reported as warnings.
 
-The row preview only renames columns using the mappings. Values are shown
-unchanged, because value transformations are not part of the AI stage yet.
+The normalized table holds every row, with the values already normalized by
+the backend (see normalizer.py). /normalize turns it into a CSV download.
 """
 
 from typing import Any
 
 from app.core.config import settings
 from app.genai.response.models import NormalizationProposal
-from app.postprocessing.export import renamed_columns
+from app.postprocessing.normalizer import NormalizedTable
 from app.preprocessing.csv.models import CSVTable
 
 
@@ -30,12 +30,10 @@ MAX_CELL_WIDTH = 30
 def build_report(
     table: CSVTable,
     proposal: NormalizationProposal,
+    normalized: NormalizedTable,
     model: str,
-    max_rows: int = 10,
 ) -> dict[str, Any]:
-    warnings = _find_warnings(table, proposal)
-    preview_columns = _preview_columns(table, proposal)
-    preview_rows = table.rows[:max_rows]
+    warnings = _find_warnings(table, proposal) + normalized.warnings
 
     mapped_sources = {
         mapping.source_column
@@ -74,6 +72,7 @@ def build_report(
     return {
         "mappings": mappings,
         "summary": {
+            "rows": len(normalized.rows),
             "schema_fields": len(proposal.normalized_schema),
             "source_columns": len(table.columns),
             "mapped_columns": sum(
@@ -86,17 +85,10 @@ def build_report(
             "warnings": len(warnings),
         },
         "warnings": warnings,
-        "preview": {
-            "note": "Columns renamed, values unchanged.",
-            "rows_shown": len(preview_rows),
-            "rows_total": len(table.rows),
-            "rows": [
-                {
-                    name: row.get(column, "")
-                    for name, column in zip(preview_columns, table.columns)
-                }
-                for row in preview_rows
-            ],
+        # Sent unchanged to /normalize to download it as CSV.
+        "normalized": {
+            "columns": normalized.columns,
+            "rows": normalized.rows,
         },
         "model": model,
     }
@@ -105,6 +97,7 @@ def build_report(
 def format_report(
     table: CSVTable,
     proposal: NormalizationProposal,
+    normalized: NormalizedTable,
     model: str,
     max_rows: int = 10,
 ) -> str:
@@ -113,9 +106,9 @@ def format_report(
         "",
         "Proposed schema:",
         *_format_table(
-            ["field", "dtype", "description"],
+            ["field", "dtype", "text_case", "description"],
             [
-                [field.name, field.dtype, field.description]
+                [field.name, field.dtype, field.text_case, field.description]
                 for field in proposal.normalized_schema
             ],
         ),
@@ -136,7 +129,7 @@ def format_report(
         ),
     ]
 
-    warnings = _find_warnings(table, proposal)
+    warnings = _find_warnings(table, proposal) + normalized.warnings
 
     if warnings:
         lines += [
@@ -145,18 +138,15 @@ def format_report(
             *(f"  - {warning}" for warning in warnings),
         ]
 
-    preview_rows = table.rows[:max_rows]
+    preview_rows = normalized.rows[:max_rows]
 
     lines += [
         "",
-        (
-            f"Normalized rows ({len(preview_rows)} of {len(table.rows)}, "
-            "columns renamed, values unchanged):"
-        ),
+        f"Normalized rows ({len(preview_rows)} of {len(normalized.rows)}):",
         *_format_table(
-            _preview_columns(table, proposal),
+            normalized.columns,
             [
-                [row.get(column, "") for column in table.columns]
+                [row[column] for column in normalized.columns]
                 for row in preview_rows
             ],
         ),
@@ -184,19 +174,6 @@ def _sources_by_target(
         ).append(mapping.source_column)
 
     return sources_by_target
-
-
-def _preview_columns(
-    table: CSVTable,
-    proposal: NormalizationProposal,
-) -> list[str]:
-    return renamed_columns(
-        table.columns,
-        {
-            mapping.source_column: mapping.target_field
-            for mapping in proposal.mappings
-        },
-    )
 
 
 def _find_warnings(

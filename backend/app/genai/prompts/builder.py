@@ -36,8 +36,8 @@ Important rules:
 9. Do not modify the source dataset.
 10. Do not generate transformed rows.
 11. Do not generate an Excel file.
-12. Do not propose value transformations yet. Transformation planning
-    will be handled by a later stage of the system.
+12. Do not transform values yourself. Choose a dtype and a text_case
+    for each field; the system uses them to normalize every value.
 13. User context, when given, is information from the user about the
     fields. Use it as evidence together with the observed data.
 
