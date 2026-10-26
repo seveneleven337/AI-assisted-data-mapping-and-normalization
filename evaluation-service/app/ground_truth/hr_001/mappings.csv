@@ -1,8 +1,0 @@
-source_field,ground_truth_schema_field,difficulty_category
-Employee_ID,employee_id|employee_number,easy
-Full_Name,full_name|employee_name,easy
-Role,role|job_title|job_role|position,synonym
-Department,department|department_name,easy
-Salary,salary|wage|pay,easy
-Join_Date,join_date|hire_date|start_date,synonym
-Status,status|employment_status,synonym
