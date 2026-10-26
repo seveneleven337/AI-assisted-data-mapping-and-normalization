@@ -1,10 +1,10 @@
-from fastapi import APIRouter
+from fastapi import APIRouter, HTTPException, Query
 
 from app.models.evaluation import BackendResponse, EvaluationResponse, MappingMetrics, SchemaMetrics
 from app.services.category_accuracy import calculate_category_accuracy
 from app.services.common import build_truth, build_categories
 from app.services.coverage import calculate_coverage
-from app.services.ground_truth import load_ground_truth
+from app.services.ground_truth_store import store
 from app.services.high_confidence_accuracy import calculate_high_confidence_accuracy
 from app.services.human_review import calculate_review_rate
 from app.services.mapping_accuracy import calculate_mapping_accuracy
@@ -17,10 +17,22 @@ from app.services.schema_category_accuracy import calculate_schema_category_accu
 router = APIRouter()
 
 
-@router.post("/evaluate", tags=["Evaluation"], response_model=EvaluationResponse)
-def evaluate(backend: BackendResponse) -> EvaluationResponse:
+@router.post(
+    "/evaluate",
+    tags=["Evaluation"],
+    response_model=EvaluationResponse,
+    responses={404: {"description": "Ground truth not found or expired"}},
+)
+def evaluate(
+    backend: BackendResponse,
+    ground_truth_id: str = Query(..., description="ID returned by POST /ground-truth"),
+) -> EvaluationResponse:
+    stored = store.get(ground_truth_id)
+    if stored is None:
+        raise HTTPException(status_code=404, detail="Ground truth not found or expired")
+
     mappings = backend.data.mappings
-    items = load_ground_truth()
+    items = stored.data.items
     truth = build_truth(items)
     categories = build_categories(items)
     schema = backend.data.proposed_schema
