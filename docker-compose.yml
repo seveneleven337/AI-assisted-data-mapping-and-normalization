@@ -22,3 +22,14 @@ services:
     ports:
       - "${EVALUATION_SERVICE_PORT:-8001}:8000"
     restart: unless-stopped
+
+  frontend:
+    build:
+      context: ./frontend
+    container_name: data-normalization-frontend
+    ports:
+      - "5000:80"
+    restart: unless-stopped
+
+volumes:
+  flutter_pub_cache:
