@@ -45,8 +45,9 @@ def test_each_metric_is_wired_to_the_right_key():
 def test_response_matches_contract():
     body = post_evaluate(client, make_payload()).json()
     assert body["model"] == "test-model"
-    assert set(body) == {"model", "mapping_metrics", "category_accuracy", "mapping_results", "unmapped_sources", "schema_metrics",
-                         }
+    assert set(body) == {
+        "model", "mapping_metrics", "category_accuracy", "mapping_results", "unmapped_sources", "schema_metrics", "timing",
+    }
     assert set(body["mapping_metrics"]) == {
         "mapping_accuracy", "coverage", "high_confidence_accuracy", "human_review_rate",
     }
@@ -142,3 +143,9 @@ def test_same_response_scored_against_two_ground_truths():
 
     assert accuracy("job_title") == 0.0
     assert accuracy("job_title|occupation") == 1.0
+
+def test_timing_is_reported():
+    t = post_evaluate(client, make_payload()).json()["timing"]
+    assert set(t) == {"evaluation_ms"}
+    assert isinstance(t["evaluation_ms"], float)
+    assert 0 <= t["evaluation_ms"] < 5000   # generous bound, avoids flaky failures
