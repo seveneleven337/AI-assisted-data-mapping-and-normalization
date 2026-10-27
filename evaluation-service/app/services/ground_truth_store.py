@@ -6,7 +6,7 @@ from typing import Callable
 
 from app.models.ground_truth import GroundTruthFile
 
-TTL_SECONDS = 2 * 60 * 60
+TTL_SECONDS = 10 * 60 * 60
 MAX_ENTRIES = 50
 
 
