@@ -156,6 +156,38 @@ void main() {
       expect(analysisCalls, 1);
       expect(evaluationCalls, 1);
       expect(downloadCalls, 0);
+      expect(find.text('Evaluate results'), findsNothing);
+      final searchField = find.byKey(
+        const ValueKey('evaluation-mapping-search'),
+      );
+      await tester.ensureVisible(searchField);
+      await tester.enterText(searchField, '  EMPLOYEE  ');
+      await tester.pumpAndSettle();
+      expect(find.text('Showing 1 of 1 mappings'), findsOneWidget);
+
+      final incorrect = find.byKey(
+        const ValueKey('evaluation-filter-incorrect'),
+      );
+      await tester.ensureVisible(incorrect);
+      await tester.tap(incorrect);
+      await tester.pumpAndSettle();
+      expect(
+        find.text('No mappings match your search and filter.'),
+        findsOneWidget,
+      );
+      // Filtering changes the detail rows, never the returned summary metrics.
+      expect(find.text('100%'), findsNWidgets(3));
+      expect(find.text('0%'), findsOneWidget);
+
+      final correct = find.byKey(const ValueKey('evaluation-filter-correct'));
+      await tester.ensureVisible(correct);
+      await tester.tap(correct);
+      await tester.pumpAndSettle();
+      expect(find.text('Showing 1 of 1 mappings'), findsOneWidget);
+      await tapText(tester, 'Clear search and filters');
+      expect(analysisCalls, 1);
+      expect(evaluationCalls, 1);
+      expect(downloadCalls, 0);
       await tapText(tester, 'Back to review');
       expect(find.byType(ReviewScreen), findsOneWidget);
       await tapText(tester, 'Evaluate this result');

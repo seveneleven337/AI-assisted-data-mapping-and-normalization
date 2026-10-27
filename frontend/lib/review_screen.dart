@@ -906,11 +906,7 @@ class _ReviewScreenState extends State<ReviewScreen> {
                   Padding(
                     padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
                     child: Row(
-                      children: [
-                        Expanded(child: _normalizeNavigation()),
-                        const SizedBox(width: 8),
-                        Expanded(child: _evaluationNavigation()),
-                      ],
+                      children: [Expanded(child: _normalizeNavigation())],
                     ),
                   ),
                 Expanded(
@@ -978,8 +974,6 @@ class _ReviewScreenState extends State<ReviewScreen> {
           ),
           const SizedBox(height: 24),
           _normalizeNavigation(),
-          const SizedBox(height: 8),
-          _evaluationNavigation(),
           const Spacer(),
           const Divider(color: borderColor),
           const SizedBox(height: 8),
@@ -994,12 +988,6 @@ class _ReviewScreenState extends State<ReviewScreen> {
     iconName: 'file_up_sidebar',
     selected: true,
     onPressed: () {}, // Already in the normalization flow.
-  );
-
-  Widget _evaluationNavigation() => _navigationButton(
-    label: 'Evaluate results',
-    iconName: 'list_checks',
-    onPressed: widget.onEvaluate,
   );
 
   Widget _navigationButton({

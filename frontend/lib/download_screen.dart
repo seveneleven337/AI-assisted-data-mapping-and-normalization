@@ -83,11 +83,7 @@ class DownloadScreen extends StatelessWidget {
                   Padding(
                     padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
                     child: Row(
-                      children: [
-                        Expanded(child: _normalizeNavigation()),
-                        const SizedBox(width: 8),
-                        Expanded(child: _evaluationNavigation()),
-                      ],
+                      children: [Expanded(child: _normalizeNavigation())],
                     ),
                   ),
                 Expanded(
@@ -337,6 +333,11 @@ class DownloadScreen extends StatelessWidget {
     runSpacing: 12,
     children: [
       _secondaryButton('Back to review', _savingOutput ? null : onBack),
+      if (_hasOutput)
+        _secondaryButton(
+          'Evaluate this result',
+          _savingOutput ? null : onEvaluate,
+        ),
       if (onHome != null)
         _secondaryButton('Back to home', _savingOutput ? null : onHome),
     ],
@@ -401,8 +402,6 @@ class DownloadScreen extends StatelessWidget {
         ),
         const SizedBox(height: 24),
         _normalizeNavigation(),
-        const SizedBox(height: 8),
-        _evaluationNavigation(),
         const Spacer(),
         const Divider(color: borderColor),
         const SizedBox(height: 8),
@@ -419,12 +418,6 @@ class DownloadScreen extends StatelessWidget {
     iconName: 'file_up_sidebar',
     selected: true,
     onPressed: _savingOutput ? null : onStartNewRun,
-  );
-
-  Widget _evaluationNavigation() => _navigationButton(
-    label: 'Evaluate results',
-    iconName: 'list_checks',
-    onPressed: _savingOutput ? null : onEvaluate,
   );
 
   Widget _navigationButton({

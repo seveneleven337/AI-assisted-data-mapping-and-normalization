@@ -1,7 +1,7 @@
-import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'evaluation_api.dart';
+import 'evaluation_mapping_details.dart';
 
 class EvaluationResultsScreen extends StatelessWidget {
   const EvaluationResultsScreen({
@@ -88,13 +88,7 @@ class EvaluationResultsScreen extends StatelessWidget {
               if (small)
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 16),
-                  child: Row(
-                    children: [
-                      Expanded(child: _navigation(false)),
-                      const SizedBox(width: 8),
-                      Expanded(child: _navigation(true)),
-                    ],
-                  ),
+                  child: Row(children: [Expanded(child: _navigation())]),
                 ),
               Expanded(
                 child: Row(
@@ -119,9 +113,7 @@ class EvaluationResultsScreen extends StatelessWidget {
                               ),
                             ),
                             const SizedBox(height: 24),
-                            _navigation(false),
-                            const SizedBox(height: 8),
-                            _navigation(true),
+                            _navigation(),
                             const Spacer(),
                             const Divider(color: border),
                             Text(
@@ -275,10 +267,10 @@ class EvaluationResultsScreen extends StatelessWidget {
     ),
   );
 
-  Widget _navigation(bool evaluation) => TextButton(
-    onPressed: evaluation ? () {} : onStartNewRun,
+  Widget _navigation() => TextButton(
+    onPressed: onStartNewRun,
     style: TextButton.styleFrom(
-      backgroundColor: evaluation ? tint : Colors.transparent,
+      backgroundColor: Colors.transparent,
       minimumSize: const Size(0, 48),
       padding: const EdgeInsets.all(12),
       alignment: Alignment.centerLeft,
@@ -287,19 +279,15 @@ class EvaluationResultsScreen extends StatelessWidget {
     child: Row(
       children: [
         SvgPicture.asset(
-          'assets/icons/${evaluation ? 'list_checks' : 'file_up_sidebar'}.svg',
+          'assets/icons/file_up_sidebar.svg',
           width: 20,
           height: 20,
         ),
         const SizedBox(width: 10),
         Expanded(
           child: Text(
-            evaluation ? 'Evaluate results' : 'Normalize data',
-            style: _style(
-              13,
-              color: evaluation ? teal : muted,
-              weight: FontWeight.w600,
-            ),
+            'Normalize data',
+            style: _style(13, color: muted, weight: FontWeight.w600),
           ),
         ),
       ],
@@ -482,38 +470,7 @@ class EvaluationResultsScreen extends StatelessWidget {
       ),
     ],
     const SizedBox(height: 18),
-    Text('Mapping details', style: _style(17, weight: FontWeight.w600)),
-    const SizedBox(height: 4),
-    Text(
-      'Expected lists the accepted field names. Expand a row for its explanation.',
-      style: _style(12, color: muted),
-    ),
-    const SizedBox(height: 10),
-    Container(
-      decoration: _card(),
-      clipBehavior: Clip.antiAlias,
-      child: data.mappings.isEmpty
-          ? Padding(
-              padding: const EdgeInsets.all(20),
-              child: Text(
-                'No mappings were returned.',
-                style: _style(13, color: muted),
-              ),
-            )
-          : SizedBox(
-              height: math.min(
-                340.0,
-                math.max(220.0, data.mappings.length * 84.0),
-              ),
-              child: ListView.separated(
-                itemCount: data.mappings.length,
-                separatorBuilder: (_, _) =>
-                    const Divider(height: 1, color: border),
-                itemBuilder: (context, index) =>
-                    _mapping(context, data.mappings[index], index),
-              ),
-            ),
-    ),
+    EvaluationMappingDetails(mappings: data.mappings),
     if (data.unmappedSources.isNotEmpty) ...[
       const SizedBox(height: 12),
       _notice(
@@ -522,79 +479,6 @@ class EvaluationResultsScreen extends StatelessWidget {
       ),
     ],
   ];
-
-  Widget _mapping(BuildContext context, EvaluationMapping mapping, int index) {
-    final label = mapping.expected == null
-        ? 'Not in reference'
-        : mapping.correct
-        ? 'Correct'
-        : 'Incorrect';
-    final color = mapping.expected == null
-        ? const Color(0xFF835500)
-        : mapping.correct
-        ? const Color(0xFF187252)
-        : const Color(0xFFB42318);
-    return ExpansionTile(
-      key: PageStorageKey('mapping-$index'),
-      tilePadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-      childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-      title: Text(
-        '${mapping.source} → ${mapping.target}',
-        style: _style(13, weight: FontWeight.w600),
-      ),
-      subtitle: Padding(
-        padding: const EdgeInsets.only(top: 4),
-        child: Wrap(
-          spacing: 12,
-          runSpacing: 4,
-          children: [
-            Text(
-              label,
-              style: _style(12, color: color, weight: FontWeight.w600),
-            ),
-            Text(
-              'AI confidence: ${_percent(mapping.confidence)}',
-              style: _style(12, color: muted),
-            ),
-            if (mapping.needsReview)
-              Text(
-                'Review required',
-                style: _style(12, color: const Color(0xFF835500)),
-              ),
-          ],
-        ),
-      ),
-      children: [
-        Align(
-          alignment: Alignment.centerLeft,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'Expected: ${mapping.expected?.join(' or ') ?? 'No matching reference field'}',
-                style: _style(13),
-              ),
-              if (mapping.reason != null &&
-                  mapping.reason!.trim().isNotEmpty) ...[
-                const SizedBox(height: 8),
-                Text(
-                  'Mapping explanation',
-                  style: _style(12, color: teal, weight: FontWeight.w600),
-                ),
-                const SizedBox(height: 4),
-                Text(mapping.reason!, style: _style(13)),
-              ],
-              const SizedBox(height: 8),
-              Text(
-                'AI confidence is an estimate; correctness is checked against the reference.',
-                style: _style(11, color: muted),
-              ),
-            ],
-          ),
-        ),
-      ],
-    );
-  }
 
   BoxDecoration _card() => BoxDecoration(
     color: Colors.white,

@@ -295,17 +295,6 @@ class _NormalizeScreenState extends State<NormalizeScreen> {
                             onPressed: () {},
                           ),
                         ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: _buildNavigationButton(
-                            context: context,
-                            label: 'Evaluate results',
-                            iconName: 'list_checks',
-                            onPressed: () => _showMessage(
-                              'Normalize your CSV first, then choose Evaluate this result on the review screen.',
-                            ),
-                          ),
-                        ),
                       ],
                     ),
                   ),
@@ -381,15 +370,6 @@ class _NormalizeScreenState extends State<NormalizeScreen> {
             iconName: 'file_up_sidebar',
             onPressed: () {},
             selected: true,
-          ),
-          const SizedBox(height: 8),
-          _buildNavigationButton(
-            context: context,
-            label: 'Evaluate results',
-            iconName: 'list_checks',
-            onPressed: () => _showMessage(
-              'Normalize your CSV first, then choose Evaluate this result on the review screen.',
-            ),
           ),
           const Spacer(),
           const Divider(color: borderColor),

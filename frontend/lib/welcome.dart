@@ -3,11 +3,10 @@ import 'package:flutter_svg/flutter_svg.dart';
 import 'upload_limit_note.dart';
 
 class WelcomeScreen extends StatelessWidget {
-  const WelcomeScreen({super.key, this.onNormalize, this.onEvaluate});
+  const WelcomeScreen({super.key, this.onNormalize});
 
-  // We will connect these to the other screens later.
+  // Starts the normalization workflow.
   final VoidCallback? onNormalize;
-  final VoidCallback? onEvaluate;
 
   static const teal = Color(0xFF00858A);
   static const darkTeal = Color(0xFF00666D);
@@ -42,15 +41,6 @@ class WelcomeScreen extends StatelessWidget {
                             label: 'Normalize data',
                             iconName: 'file_up_sidebar',
                             onPressed: onNormalize,
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: _buildNavigationButton(
-                            context: context,
-                            label: 'Evaluate results',
-                            iconName: 'list_checks',
-                            onPressed: onEvaluate,
                           ),
                         ),
                       ],
@@ -133,13 +123,6 @@ class WelcomeScreen extends StatelessWidget {
             iconName: 'file_up_sidebar',
             onPressed: onNormalize,
           ),
-          const SizedBox(height: 8),
-          _buildNavigationButton(
-            context: context,
-            label: 'Evaluate results',
-            iconName: 'list_checks',
-            onPressed: onEvaluate,
-          ),
           const Spacer(),
           const Divider(color: borderColor),
           const SizedBox(height: 8),
@@ -213,8 +196,8 @@ class WelcomeScreen extends StatelessWidget {
                 const SizedBox(height: 8),
                 Text(
                   isSmallScreen
-                      ? 'Use the menu above to choose what you would like to do.'
-                      : 'Use the menu on the left to choose what you would like to do.',
+                      ? 'Choose Normalize data from the menu above to get started.'
+                      : 'Choose Normalize data from the menu on the left to get started.',
                   style: _textStyle(14, color: mutedColor),
                 ),
                 SizedBox(height: sectionGap),
@@ -225,9 +208,9 @@ class WelcomeScreen extends StatelessWidget {
                 ),
                 SizedBox(height: sectionGap),
                 _buildIntroduction(
-                  title: 'Evaluate results',
+                  title: 'Evaluate after normalization',
                   description:
-                      'After normalization, check mappings against the built-in HR reference.',
+                      'After normalization, choose Evaluate this result on the review screen to check mappings against the built-in HR reference.',
                 ),
               ],
             ),
