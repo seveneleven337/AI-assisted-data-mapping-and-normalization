@@ -13,6 +13,9 @@ class CategorySchemaAccuracy(BaseModel):
     covered: int
     concept_total: int             # benchmark sources in this category
 
+class EvaluationTiming(BaseModel):
+    evaluation_ms: float   # time spent computing the metrics
+
 class GroundTruthItem(BaseModel):
     source_field: str
     ground_truth_schema_field: str
@@ -86,6 +89,7 @@ class EvaluationResponse(BaseModel):
     mapping_results: list[MappingResult]
     unmapped_sources: list[str]
     schema_metrics: SchemaMetrics | None
+    timing: EvaluationTiming
 
 class BackendData(BaseModel):
     model: str
