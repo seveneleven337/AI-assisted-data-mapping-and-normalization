@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
-from tests.helpers import post_evaluate
+from tests.helpers import post_evaluate, REAL_RESPONSE_FILE
 
 from app.main import app
 
@@ -13,7 +13,7 @@ FIXTURES = Path(__file__).resolve().parent / "fixtures"
 
 
 def load_real():
-    return json.loads((FIXTURES / "backend_response_real_001.json").read_text(encoding="utf-8"))
+    return json.loads((REAL_RESPONSE_FILE).read_text(encoding="utf-8"))
 
 
 def evaluate(backend):
