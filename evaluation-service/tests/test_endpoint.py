@@ -46,7 +46,7 @@ def test_response_matches_contract():
     body = post_evaluate(client, make_payload()).json()
     assert body["model"] == "test-model"
     assert set(body) == {
-        "model", "mapping_metrics", "category_accuracy", "mapping_results", "unmapped_sources", "schema_metrics", "timing",
+        "model", "mapping_metrics", "category_accuracy", "mapping_results", "unmapped_sources", "schema_metrics", "warnings", "timing",
     }
     assert set(body["mapping_metrics"]) == {
         "mapping_accuracy", "coverage", "high_confidence_accuracy", "human_review_rate",
@@ -149,3 +149,11 @@ def test_timing_is_reported():
     assert set(t) == {"evaluation_ms"}
     assert isinstance(t["evaluation_ms"], float)
     assert 0 <= t["evaluation_ms"] < 5000   # generous bound, avoids flaky failures
+
+def test_mismatched_ground_truth_warns_but_still_scores():
+    gt = b"source,Other\naccepted_names,x\ncategory,easy\n"
+    r = post_evaluate(client, make_payload(), gt)
+    body = r.json()
+    assert r.status_code == 200
+    assert [w["code"] for w in body["warnings"]] == ["no_matching_sources"]
+    assert body["mapping_metrics"]["mapping_accuracy"] == 0.0
