@@ -32,7 +32,7 @@ def test_offline_matches_online_exactly():
 def test_offline_response_has_the_full_contract():
     body = offline(upload_ground_truth(client), upload_backend_response(client, REAL)).json()
     assert set(body) == {"model", "mapping_metrics", "category_accuracy",
-                         "mapping_results", "unmapped_sources", "schema_metrics", "timing"}
+                         "mapping_results", "unmapped_sources", "schema_metrics", "warnings", "timing"}
 
 
 def test_uploads_are_reusable():
@@ -70,3 +70,10 @@ def test_unknown_response_returns_404():
 def test_missing_ids_return_422():
     assert client.post("/evaluate-offline").status_code == 422
     assert client.post("/evaluate-offline", params={"ground_truth_id": "x"}).status_code == 422
+
+
+def test_offline_warns_on_mismatched_files():
+    gt_id = upload_ground_truth(client, b"source,Other\naccepted_names,x\ncategory,easy\n")
+    rid = upload_backend_response(client, REAL)
+    body = offline(gt_id, rid).json()
+    assert [w["code"] for w in body["warnings"]] == ["no_matching_sources"]

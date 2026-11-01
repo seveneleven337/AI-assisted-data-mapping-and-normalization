@@ -234,3 +234,7 @@ def test_schema_category_totals_agree_with_overall():
     correct = sum(c["correct"] for c in ca.values())
     total = sum(c["total"] for c in ca.values())
     assert correct / total == pytest.approx(sm["proposal_accuracy"]["name_accuracy"])
+
+
+def test_real_response_has_no_warnings():
+    assert post_evaluate(client, load_real()).json()["warnings"] == []

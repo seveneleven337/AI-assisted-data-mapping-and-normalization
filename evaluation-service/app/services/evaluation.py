@@ -15,6 +15,7 @@ from app.services.schema_category_accuracy import calculate_schema_category_accu
 from app.services.schema_consistency import calculate_schema_consistency
 from app.services.schema_proposal_accuracy import calculate_schema_proposal_accuracy
 from app.services.unmapped_sources import find_unmapped_sources
+from app.services.warnings import build_warnings
 
 
 def run_evaluation(backend: BackendResponse, ground_truth: GroundTruthFile) -> EvaluationResponse:
@@ -46,6 +47,7 @@ def run_evaluation(backend: BackendResponse, ground_truth: GroundTruthFile) -> E
         mapping_results=build_mapping_results(mappings, truth, categories),
         unmapped_sources=find_unmapped_sources(mappings, truth),
         schema_metrics=schema_metrics,
+        warnings=build_warnings(mappings, truth),
         timing=EvaluationTiming(evaluation_ms=0.0),
     )
     response.timing.evaluation_ms = round((time.perf_counter() - started) * 1000, 3)

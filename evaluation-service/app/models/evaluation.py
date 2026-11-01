@@ -16,6 +16,10 @@ class CategorySchemaAccuracy(BaseModel):
 class EvaluationTiming(BaseModel):
     evaluation_ms: float   # time spent computing the metrics
 
+class EvaluationWarning(BaseModel):
+    code: str
+    message: str
+
 class GroundTruthItem(BaseModel):
     source_field: str
     ground_truth_schema_field: str
@@ -89,6 +93,7 @@ class EvaluationResponse(BaseModel):
     mapping_results: list[MappingResult]
     unmapped_sources: list[str]
     schema_metrics: SchemaMetrics | None
+    warnings: list[EvaluationWarning]
     timing: EvaluationTiming
 
 class BackendData(BaseModel):
