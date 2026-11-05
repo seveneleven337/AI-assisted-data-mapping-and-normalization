@@ -27,6 +27,14 @@ class CategorySchemaAccuracy(BaseModel):
     covered: int
     concept_total: int             # benchmark sources in this category
 
+class CriterionResult(BaseModel):
+    metric: str
+    operator: str                 # ">=" or "<="
+    threshold: float
+    actual: float | None
+    based_on: int                 # items behind the rate
+    status: str                   # passed | failed | not_evaluated
+
 class EvaluationTiming(BaseModel):
     evaluation_ms: float   # time spent computing the metrics
 
@@ -100,6 +108,14 @@ class SchemaMetrics(BaseModel):
     consistency: SchemaConsistency
     category_accuracy: dict[str, CategorySchemaAccuracy]
 
+class TierResult(BaseModel):
+    name: str
+    description: str
+    status: str                   # met | not_met | not_evaluated
+    passed: int
+    total: int
+    criteria: list[CriterionResult]
+
 class TokenUsage(BaseModel):
     prompt: int | None
     response: int | None
@@ -120,6 +136,10 @@ class ProcessingMetrics(BaseModel):
     per_row_ms: float | None          # total_ms / rows
     tokens: TokenUsage | None
 
+class SuccessCriteria(BaseModel):
+    highest_tier: str | None      # strictest tier that is met, null if none
+    tiers: list[TierResult]       # least to most strict
+
 class EvaluationResponse(BaseModel):
     model: str
     mapping_metrics: MappingMetrics
@@ -128,6 +148,7 @@ class EvaluationResponse(BaseModel):
     unmapped_sources: list[str]
     schema_metrics: SchemaMetrics | None
     warnings: list[EvaluationWarning]
+    success_criteria: SuccessCriteria
     processing: ProcessingMetrics | None
     timing: EvaluationTiming
 

@@ -238,3 +238,21 @@ def test_schema_category_totals_agree_with_overall():
 
 def test_real_response_has_no_warnings():
     assert post_evaluate(client, load_real()).json()["warnings"] == []
+
+def test_real_response_reaches_excellent():
+    sc = post_evaluate(client, load_real()).json()["success_criteria"]
+    assert sc["highest_tier"] == "excellent"
+    assert all(t["status"] == "met" for t in sc["tiers"])
+
+
+def test_single_error_on_seven_columns_misses_every_tier():
+    # 6/7 = 85.7%: accuracy and coverage are fine, but high-confidence accuracy
+    # (also 85.7%) is under the 90% minimum
+    backend = copy.deepcopy(load_real())
+    set_target(backend, "Role", "occupation")
+    sc = post_evaluate(client, backend).json()["success_criteria"]
+    assert sc["highest_tier"] is None
+    minimum = sc["tiers"][0]
+    failed = [c["metric"] for c in minimum["criteria"] if c["status"] == "failed"]
+    assert failed == ["high_confidence_accuracy"]
+    assert minimum["criteria"][0]["based_on"] == 7
