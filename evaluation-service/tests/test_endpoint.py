@@ -46,7 +46,7 @@ def test_response_matches_contract():
     body = post_evaluate(client, make_payload()).json()
     assert body["model"] == "test-model"
     assert set(body) == {
-        "model", "mapping_metrics", "category_accuracy", "mapping_results", "unmapped_sources", "schema_metrics", "warnings", "timing",
+        "model", "mapping_metrics", "category_accuracy", "mapping_results", "unmapped_sources", "schema_metrics", "warnings", "processing", "timing",
     }
     assert set(body["mapping_metrics"]) == {
         "mapping_accuracy", "coverage", "high_confidence_accuracy", "human_review_rate",
@@ -157,3 +157,15 @@ def test_mismatched_ground_truth_warns_but_still_scores():
     assert r.status_code == 200
     assert [w["code"] for w in body["warnings"]] == ["no_matching_sources"]
     assert body["mapping_metrics"]["mapping_accuracy"] == 0.0
+
+def test_processing_in_response():
+    payload = make_payload()
+    payload["data"]["time"] = {"preprocessing_ms": 100, "gemini_ms": 800, "postprocessing_ms": 100}
+    payload["data"]["summary"] = {"rows": 50}
+    p = post_evaluate(client, payload).json()["processing"]
+    assert p["total_ms"] == 1000
+    assert p["per_mapping_ms"] == pytest.approx(1000 / 3, abs=0.001)    # 3 mappings
+    assert p["per_row_ms"] == 20
+
+def test_processing_is_null_without_backend_timing():
+    assert post_evaluate(client, make_payload()).json()["processing"] is None
