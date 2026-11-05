@@ -11,6 +11,7 @@ from app.services.high_confidence_accuracy import calculate_high_confidence_accu
 from app.services.human_review import calculate_review_rate
 from app.services.mapping_accuracy import calculate_mapping_accuracy
 from app.services.mapping_results import build_mapping_results
+from app.services.processing import build_processing
 from app.services.schema_category_accuracy import calculate_schema_category_accuracy
 from app.services.schema_consistency import calculate_schema_consistency
 from app.services.schema_proposal_accuracy import calculate_schema_proposal_accuracy
@@ -48,6 +49,7 @@ def run_evaluation(backend: BackendResponse, ground_truth: GroundTruthFile) -> E
         unmapped_sources=find_unmapped_sources(mappings, truth),
         schema_metrics=schema_metrics,
         warnings=build_warnings(mappings, truth),
+        processing=build_processing(backend.data),
         timing=EvaluationTiming(evaluation_ms=0.0),
     )
     response.timing.evaluation_ms = round((time.perf_counter() - started) * 1000, 3)

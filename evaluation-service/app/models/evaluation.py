@@ -1,5 +1,19 @@
 from pydantic import BaseModel, Field
 
+class BackendTime(BaseModel):
+    preprocessing_ms: float | None = None
+    gemini_ms: float | None = None
+    postprocessing_ms: float | None = None
+
+class BackendTokens(BaseModel):
+    prompt: int | None = None
+    response: int | None = None
+    thinking: int | None = None
+    total: int | None = None
+
+class BackendSummary(BaseModel):
+    rows: int | None = None
+
 class CategoryAccuracy(BaseModel):
     accuracy: float | None   # None when the AI mapped nothing in this category
     correct: int
@@ -86,6 +100,26 @@ class SchemaMetrics(BaseModel):
     consistency: SchemaConsistency
     category_accuracy: dict[str, CategorySchemaAccuracy]
 
+class TokenUsage(BaseModel):
+    prompt: int | None
+    response: int | None
+    thinking: int | None
+    total: int | None
+    per_mapping: float | None
+
+class ProcessingMetrics(BaseModel):
+    mapping_count: int
+    rows: int | None
+    preprocessing_ms: float | None
+    ai_ms: float | None
+    postprocessing_ms: float | None
+    total_ms: float | None            # all three stages, null if any is missing
+    ai_share: float | None            # ai_ms / total_ms, 0 to 1
+    per_mapping_ms: float | None      # total_ms / mappings (average)
+    ai_per_mapping_ms: float | None   # ai_ms / mappings (average)
+    per_row_ms: float | None          # total_ms / rows
+    tokens: TokenUsage | None
+
 class EvaluationResponse(BaseModel):
     model: str
     mapping_metrics: MappingMetrics
@@ -94,12 +128,16 @@ class EvaluationResponse(BaseModel):
     unmapped_sources: list[str]
     schema_metrics: SchemaMetrics | None
     warnings: list[EvaluationWarning]
+    processing: ProcessingMetrics | None
     timing: EvaluationTiming
 
 class BackendData(BaseModel):
     model: str
     mappings: list[Mapping]
     proposed_schema: ProposedSchema | None = None
+    time: BackendTime | None = None
+    tokens: BackendTokens | None = None
+    summary: BackendSummary | None = None
 
 class BackendResponse(BaseModel):
     data: BackendData
