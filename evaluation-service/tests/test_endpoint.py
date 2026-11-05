@@ -46,7 +46,7 @@ def test_response_matches_contract():
     body = post_evaluate(client, make_payload()).json()
     assert body["model"] == "test-model"
     assert set(body) == {
-        "model", "mapping_metrics", "category_accuracy", "mapping_results", "unmapped_sources", "schema_metrics", "warnings", "processing", "timing",
+        "model", "mapping_metrics", "category_accuracy", "mapping_results", "unmapped_sources", "schema_metrics", "warnings", "success_criteria", "processing", "timing",
     }
     assert set(body["mapping_metrics"]) == {
         "mapping_accuracy", "coverage", "high_confidence_accuracy", "human_review_rate",
@@ -169,3 +169,10 @@ def test_processing_in_response():
 
 def test_processing_is_null_without_backend_timing():
     assert post_evaluate(client, make_payload()).json()["processing"] is None
+
+def test_success_criteria_in_response():
+    sc = post_evaluate(client, make_payload()).json()["success_criteria"]
+    # MIXED_MAPPINGS: accuracy 2/3 fails every tier
+    assert sc["highest_tier"] is None
+    assert [t["name"] for t in sc["tiers"]] == ["minimum", "target", "excellent"]
+    assert sc["tiers"][0]["status"] == "not_met"
