@@ -10,9 +10,9 @@ def test_upload_returns_summary():
     r = client.post("/backend-responses", files={"file": ("r.json", REAL_RESPONSE_FILE.read_bytes(), "application/json")})
     assert r.status_code == 201
     body = r.json()
-    assert set(body) == {"response_id", "expires_at", "model", "mapping_count", "sources", "has_proposed_schema"}
+    assert set(body) == {"response_id", "expires_at", "model", "mapping_count", "sources"}
     assert body["model"] == "gemini-3.8-flash" and body["mapping_count"] == 7
-    assert body["sources"][2] == "Role" and body["has_proposed_schema"] is True
+    assert body["sources"][2] == "Role"
 
 
 def test_get_and_delete():

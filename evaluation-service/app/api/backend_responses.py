@@ -1,3 +1,5 @@
+# PARKED(schema): backend removed proposed_schema on purpose. Kept for possible future use.
+
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, File, HTTPException, Response, UploadFile
@@ -17,7 +19,7 @@ def _summary(stored: StoredBackendResponse) -> BackendResponseSummary:
         model=d.model,
         mapping_count=len(d.mappings),
         sources=[m.source for m in d.mappings],
-        has_proposed_schema=d.proposed_schema is not None,
+        # has_proposed_schema=d.proposed_schema is not None,
     )
 
 

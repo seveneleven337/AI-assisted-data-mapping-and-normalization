@@ -1,3 +1,5 @@
+# PARKED(schema): backend removed proposed_schema on purpose. Kept for possible future use.
+
 import pytest
 from fastapi.testclient import TestClient
 from tests.helpers import post_evaluate
@@ -46,7 +48,7 @@ def test_response_matches_contract():
     body = post_evaluate(client, make_payload()).json()
     assert body["model"] == "test-model"
     assert set(body) == {
-        "model", "mapping_metrics", "category_accuracy", "mapping_results", "unmapped_sources", "schema_metrics", "warnings", "success_criteria", "processing", "timing",
+        "model", "mapping_metrics", "category_accuracy", "mapping_results", "unmapped_sources", "warnings", "success_criteria", "processing", "timing",
     }
     assert set(body["mapping_metrics"]) == {
         "mapping_accuracy", "coverage", "high_confidence_accuracy", "human_review_rate",
@@ -118,10 +120,10 @@ def test_category_totals_agree_with_overall_accuracy():
     assert correct / total == pytest.approx(body["mapping_metrics"]["mapping_accuracy"])
 
 
-def test_schema_metrics_null_without_proposed_schema():
-    r = post_evaluate(client, make_payload())
-    assert r.status_code == 200
-    assert r.json()["schema_metrics"] is None
+# def test_schema_metrics_null_without_proposed_schema():
+#     r = post_evaluate(client, make_payload())
+#     assert r.status_code == 200
+#     assert r.json()["schema_metrics"] is None
 
 def test_unknown_ground_truth_id_returns_404():
     r = client.post("/evaluate", params={"ground_truth_id": "nope"}, json=make_payload())
