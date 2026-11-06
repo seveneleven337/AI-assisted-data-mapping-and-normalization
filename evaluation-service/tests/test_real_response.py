@@ -1,3 +1,5 @@
+# PARKED(schema): backend removed proposed_schema on purpose. Kept for possible future use.
+
 import copy
 import json
 from pathlib import Path
@@ -139,101 +141,101 @@ def test_synonym_failure_is_isolated():
     assert ca["synonym"]["accuracy"] == pytest.approx(2 / 3)
 
 
-def test_real_response_schema_metrics():
-    sm = post_evaluate(client, load_real()).json()["schema_metrics"]
-    pa = sm["proposal_accuracy"]
-    assert (pa["name_accuracy"], pa["concept_recall"], pa["concept_precision"]) == (1.0, 1.0, 1.0)
-    assert pa["missed_concepts"] == [] and pa["extra_fields"] == []
-    assert sm["consistency"] == {"score": 1.0, "is_consistent": True, "issues": []}
+# def test_real_response_schema_metrics():
+#     sm = post_evaluate(client, load_real()).json()["schema_metrics"]
+#     pa = sm["proposal_accuracy"]
+#     assert (pa["name_accuracy"], pa["concept_recall"], pa["concept_precision"]) == (1.0, 1.0, 1.0)
+#     assert pa["missed_concepts"] == [] and pa["extra_fields"] == []
+#     assert sm["consistency"] == {"score": 1.0, "is_consistent": True, "issues": []}
 
 
-def test_real_response_without_schema_still_evaluates():
-    backend = copy.deepcopy(load_real())
-    del backend["data"]["proposed_schema"]
-    r = post_evaluate(client, backend)
-    assert r.status_code == 200
-    assert r.json()["schema_metrics"] is None
-    assert r.json()["mapping_metrics"]["mapping_accuracy"] == 1.0
+# def test_real_response_without_schema_still_evaluates():
+#     backend = copy.deepcopy(load_real())
+#     del backend["data"]["proposed_schema"]
+#     r = post_evaluate(client, backend)
+#     assert r.status_code == 200
+#     assert r.json()["schema_metrics"] is None
+#     assert r.json()["mapping_metrics"]["mapping_accuracy"] == 1.0
 
 
-def test_schema_and_mappings_can_disagree():
-    # Mapping says Role -> role, but the schema calls the field "occupation"
-    backend = copy.deepcopy(load_real())
-    for fld in backend["data"]["proposed_schema"]["fields"]:
-        if fld["name"] == "role":
-            fld["name"] = "occupation"
-    sm = post_evaluate(client, backend).json()["schema_metrics"]
-    assert sm["proposal_accuracy"]["name_accuracy"] == pytest.approx(6 / 7)
-    assert sm["consistency"]["score"] == pytest.approx(12 / 14)
-    assert {i["type"] for i in sm["consistency"]["issues"]} == {
-        "unknown_target", "unused_field", "source_not_mapped",
-    }
+# def test_schema_and_mappings_can_disagree():
+#     # Mapping says Role -> role, but the schema calls the field "occupation"
+#     backend = copy.deepcopy(load_real())
+#     for fld in backend["data"]["proposed_schema"]["fields"]:
+#         if fld["name"] == "role":
+#             fld["name"] = "occupation"
+#     sm = post_evaluate(client, backend).json()["schema_metrics"]
+#     assert sm["proposal_accuracy"]["name_accuracy"] == pytest.approx(6 / 7)
+#     assert sm["consistency"]["score"] == pytest.approx(12 / 14)
+#     assert {i["type"] for i in sm["consistency"]["issues"]} == {
+#         "unknown_target", "unused_field", "source_not_mapped",
+#     }
 
 
-def test_consistently_wrong_name_is_caught_by_accuracy_not_consistency():
-    # Mapping and schema both say "occupation": consistent, but not an accepted name
-    backend = copy.deepcopy(load_real())
-    set_target(backend, "Role", "occupation")
-    for fld in backend["data"]["proposed_schema"]["fields"]:
-        if fld["name"] == "role":
-            fld["name"] = "occupation"
-    body = post_evaluate(client, backend).json()
-    assert body["schema_metrics"]["consistency"]["score"] == 1.0
-    assert body["schema_metrics"]["proposal_accuracy"]["name_accuracy"] == pytest.approx(6 / 7)
-    assert body["mapping_metrics"]["mapping_accuracy"] == pytest.approx(6 / 7)
+# def test_consistently_wrong_name_is_caught_by_accuracy_not_consistency():
+#     # Mapping and schema both say "occupation": consistent, but not an accepted name
+#     backend = copy.deepcopy(load_real())
+#     set_target(backend, "Role", "occupation")
+#     for fld in backend["data"]["proposed_schema"]["fields"]:
+#         if fld["name"] == "role":
+#             fld["name"] = "occupation"
+#     body = post_evaluate(client, backend).json()
+#     assert body["schema_metrics"]["consistency"]["score"] == 1.0
+#     assert body["schema_metrics"]["proposal_accuracy"]["name_accuracy"] == pytest.approx(6 / 7)
+#     assert body["mapping_metrics"]["mapping_accuracy"] == pytest.approx(6 / 7)
 
 
-def test_dropped_field_is_a_missed_concept():
-    backend = copy.deepcopy(load_real())
-    backend["data"]["proposed_schema"]["fields"] = [
-        x for x in backend["data"]["proposed_schema"]["fields"] if x["name"] != "salary"
-    ]
-    sm = post_evaluate(client, backend).json()["schema_metrics"]
-    assert sm["proposal_accuracy"]["concept_recall"] == pytest.approx(6 / 7)
-    assert sm["proposal_accuracy"]["missed_concepts"] == ["Salary"]
-    assert sm["consistency"]["score"] == pytest.approx(12 / 13)
+# def test_dropped_field_is_a_missed_concept():
+#     backend = copy.deepcopy(load_real())
+#     backend["data"]["proposed_schema"]["fields"] = [
+#         x for x in backend["data"]["proposed_schema"]["fields"] if x["name"] != "salary"
+#     ]
+#     sm = post_evaluate(client, backend).json()["schema_metrics"]
+#     assert sm["proposal_accuracy"]["concept_recall"] == pytest.approx(6 / 7)
+#     assert sm["proposal_accuracy"]["missed_concepts"] == ["Salary"]
+#     assert sm["consistency"]["score"] == pytest.approx(12 / 13)
 
 
-def test_real_response_schema_category_accuracy():
-    ca = post_evaluate(client, load_real()).json()["schema_metrics"]["category_accuracy"]
-    assert ca["easy"] == {
-        "name_accuracy": 1.0, "correct": 4, "total": 4,
-        "concept_recall": 1.0, "covered": 4, "concept_total": 4,
-    }
-    assert ca["synonym"] == {
-        "name_accuracy": 1.0, "correct": 3, "total": 3,
-        "concept_recall": 1.0, "covered": 3, "concept_total": 3,
-    }
+# def test_real_response_schema_category_accuracy():
+#     ca = post_evaluate(client, load_real()).json()["schema_metrics"]["category_accuracy"]
+#     assert ca["easy"] == {
+#         "name_accuracy": 1.0, "correct": 4, "total": 4,
+#         "concept_recall": 1.0, "covered": 4, "concept_total": 4,
+#     }
+#     assert ca["synonym"] == {
+#         "name_accuracy": 1.0, "correct": 3, "total": 3,
+#         "concept_recall": 1.0, "covered": 3, "concept_total": 3,
+#     }
 
 
-def test_schema_synonym_failure_is_isolated():
-    backend = copy.deepcopy(load_real())
-    for fld in backend["data"]["proposed_schema"]["fields"]:
-        if fld["name"] == "role":
-            fld["name"] = "occupation"
-    ca = post_evaluate(client, backend).json()["schema_metrics"]["category_accuracy"]
-    assert ca["easy"]["name_accuracy"] == 1.0
-    assert ca["synonym"]["name_accuracy"] == pytest.approx(2 / 3)
-    assert ca["synonym"]["concept_recall"] == 1.0   # the concept was found, only the name is wrong
+# def test_schema_synonym_failure_is_isolated():
+#     backend = copy.deepcopy(load_real())
+#     for fld in backend["data"]["proposed_schema"]["fields"]:
+#         if fld["name"] == "role":
+#             fld["name"] = "occupation"
+#     ca = post_evaluate(client, backend).json()["schema_metrics"]["category_accuracy"]
+#     assert ca["easy"]["name_accuracy"] == 1.0
+#     assert ca["synonym"]["name_accuracy"] == pytest.approx(2 / 3)
+#     assert ca["synonym"]["concept_recall"] == 1.0   # the concept was found, only the name is wrong
 
 
-def test_dropped_easy_field_lowers_recall_not_name_accuracy():
-    backend = copy.deepcopy(load_real())
-    backend["data"]["proposed_schema"]["fields"] = [
-        x for x in backend["data"]["proposed_schema"]["fields"] if x["name"] != "salary"
-    ]
-    ca = post_evaluate(client, backend).json()["schema_metrics"]["category_accuracy"]
-    assert ca["easy"]["concept_recall"] == pytest.approx(3 / 4)
-    assert ca["easy"]["name_accuracy"] == 1.0
-    assert ca["synonym"]["concept_recall"] == 1.0
+# def test_dropped_easy_field_lowers_recall_not_name_accuracy():
+#     backend = copy.deepcopy(load_real())
+#     backend["data"]["proposed_schema"]["fields"] = [
+#         x for x in backend["data"]["proposed_schema"]["fields"] if x["name"] != "salary"
+#     ]
+#     ca = post_evaluate(client, backend).json()["schema_metrics"]["category_accuracy"]
+#     assert ca["easy"]["concept_recall"] == pytest.approx(3 / 4)
+#     assert ca["easy"]["name_accuracy"] == 1.0
+#     assert ca["synonym"]["concept_recall"] == 1.0
 
 
-def test_schema_category_totals_agree_with_overall():
-    sm = post_evaluate(client, load_real()).json()["schema_metrics"]
-    ca = sm["category_accuracy"]
-    correct = sum(c["correct"] for c in ca.values())
-    total = sum(c["total"] for c in ca.values())
-    assert correct / total == pytest.approx(sm["proposal_accuracy"]["name_accuracy"])
+# def test_schema_category_totals_agree_with_overall():
+#     sm = post_evaluate(client, load_real()).json()["schema_metrics"]
+#     ca = sm["category_accuracy"]
+#     correct = sum(c["correct"] for c in ca.values())
+#     total = sum(c["total"] for c in ca.values())
+#     assert correct / total == pytest.approx(sm["proposal_accuracy"]["name_accuracy"])
 
 
 def test_real_response_has_no_warnings():

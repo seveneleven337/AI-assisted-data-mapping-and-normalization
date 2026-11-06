@@ -1,5 +1,7 @@
 from pydantic import BaseModel, Field
 
+# PARKED(schema): backend removed proposed_schema on purpose. Kept for possible future use.
+
 class BackendTime(BaseModel):
     preprocessing_ms: float | None = None
     gemini_ms: float | None = None
@@ -19,13 +21,13 @@ class CategoryAccuracy(BaseModel):
     correct: int
     total: int
 
-class CategorySchemaAccuracy(BaseModel):
-    name_accuracy: float | None    # None when no proposed field falls in this category
-    correct: int
-    total: int
-    concept_recall: float | None   # None when the benchmark has no concepts in this category
-    covered: int
-    concept_total: int             # benchmark sources in this category
+# class CategorySchemaAccuracy(BaseModel):
+#     name_accuracy: float | None    # None when no proposed field falls in this category
+#     correct: int
+#     total: int
+#     concept_recall: float | None   # None when the benchmark has no concepts in this category
+#     covered: int
+#     concept_total: int             # benchmark sources in this category
 
 class CriterionResult(BaseModel):
     metric: str
@@ -69,44 +71,44 @@ class MappingResult(BaseModel):
     difficulty_category: str | None
     reason: str | None = None
 
-class ProposedField(BaseModel):
-    name: str
-    dtype: str | None = None
-    description: str | None = None
-    sources: list[str] = []
+# class ProposedField(BaseModel):
+#     name: str
+#     dtype: str | None = None
+#     description: str | None = None
+#     sources: list[str] = []
 
-class ProposedSchema(BaseModel):
-    fields: list[ProposedField]
+# class ProposedSchema(BaseModel):
+#     fields: list[ProposedField]
 
-class FieldResult(BaseModel):
-    name: str
-    sources: list[str]
-    expected: list[str] | None
-    correct: bool
-    known_concept: bool          # all sources exist in the benchmark
-    description: str | None = None
+# class FieldResult(BaseModel):
+#     name: str
+#     sources: list[str]
+#     expected: list[str] | None
+#     correct: bool
+#     known_concept: bool          # all sources exist in the benchmark
+#     description: str | None = None
 
-class SchemaProposalAccuracy(BaseModel):
-    name_accuracy: float | None
-    concept_recall: float | None
-    concept_precision: float | None
-    field_results: list[FieldResult]
-    missed_concepts: list[str]   # benchmark sources no field covers
-    extra_fields: list[str]      # proposed fields with no benchmark concept
+# class SchemaProposalAccuracy(BaseModel):
+#     name_accuracy: float | None
+#     concept_recall: float | None
+#     concept_precision: float | None
+#     field_results: list[FieldResult]
+#     missed_concepts: list[str]   # benchmark sources no field covers
+#     extra_fields: list[str]      # proposed fields with no benchmark concept
 
-class SchemaIssue(BaseModel):
-    type: str
-    detail: str
+# class SchemaIssue(BaseModel):
+#     type: str
+#     detail: str
 
-class SchemaConsistency(BaseModel):
-    score: float | None
-    is_consistent: bool
-    issues: list[SchemaIssue]
+# class SchemaConsistency(BaseModel):
+#     score: float | None
+#     is_consistent: bool
+#     issues: list[SchemaIssue]
 
-class SchemaMetrics(BaseModel):
-    proposal_accuracy: SchemaProposalAccuracy
-    consistency: SchemaConsistency
-    category_accuracy: dict[str, CategorySchemaAccuracy]
+# class SchemaMetrics(BaseModel):
+#     proposal_accuracy: SchemaProposalAccuracy
+#     consistency: SchemaConsistency
+#     category_accuracy: dict[str, CategorySchemaAccuracy]
 
 class TierResult(BaseModel):
     name: str
@@ -146,7 +148,7 @@ class EvaluationResponse(BaseModel):
     category_accuracy: dict[str, CategoryAccuracy]
     mapping_results: list[MappingResult]
     unmapped_sources: list[str]
-    schema_metrics: SchemaMetrics | None
+    # PARKED(schema): schema_metrics: SchemaMetrics | None
     warnings: list[EvaluationWarning]
     success_criteria: SuccessCriteria
     processing: ProcessingMetrics | None
@@ -155,7 +157,7 @@ class EvaluationResponse(BaseModel):
 class BackendData(BaseModel):
     model: str
     mappings: list[Mapping]
-    proposed_schema: ProposedSchema | None = None
+    # PARKED(schema): proposed_schema: ProposedSchema | None = None
     time: BackendTime | None = None
     tokens: BackendTokens | None = None
     summary: BackendSummary | None = None

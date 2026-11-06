@@ -1,6 +1,8 @@
+# PARKED(schema): backend removed proposed_schema on purpose. Kept for possible future use.
+
 import json
 from app.models.evaluation import Mapping
-from app.models.evaluation import ProposedField, ProposedSchema
+# from app.models.evaluation import ProposedField, ProposedSchema
 from app.services.ground_truth_store import store
 
 # --- Fixture paths ---
@@ -24,12 +26,12 @@ def m(source, target, conf=0.98):
     return Mapping(source=source, target=target, confidence=conf)
 
 
-def f(name, *sources):
-    return ProposedField(name=name, sources=list(sources))
+# def f(name, *sources):
+#     return ProposedField(name=name, sources=list(sources))
 
 
-def schema(*fields):
-    return ProposedSchema(fields=list(fields))
+# def schema(*fields):
+#     return ProposedSchema(fields=list(fields))
 
 
 # --- Endpoint helper ---

@@ -1,3 +1,5 @@
+# PARKED(schema): backend removed proposed_schema on purpose. Kept for possible future use.
+
 from datetime import datetime
 
 from pydantic import BaseModel
@@ -9,4 +11,4 @@ class BackendResponseSummary(BaseModel):
     model: str
     mapping_count: int
     sources: list[str]
-    has_proposed_schema: bool
+    # has_proposed_schema: bool
