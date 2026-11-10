@@ -1,5 +1,8 @@
+# PARKED(schema): backend removed proposed_schema on purpose. Kept for possible future use.
+
 import pytest
 from fastapi.testclient import TestClient
+from tests.helpers import post_evaluate
 
 from app.main import app
 
@@ -32,7 +35,7 @@ def test_health():
 
 
 def test_each_metric_is_wired_to_the_right_key():
-    r = client.post("/evaluate", json=make_payload())
+    r = post_evaluate(client, make_payload())
     assert r.status_code == 200
     m = r.json()["mapping_metrics"]
     assert m["mapping_accuracy"] == pytest.approx(2 / 3)
@@ -42,39 +45,40 @@ def test_each_metric_is_wired_to_the_right_key():
 
 
 def test_response_matches_contract():
-    body = client.post("/evaluate", json=make_payload()).json()
+    body = post_evaluate(client, make_payload()).json()
     assert body["model"] == "test-model"
-    assert set(body) == {"model", "mapping_metrics", "category_accuracy", "mapping_results", "unmapped_sources", "schema_metrics",
-                         }
+    assert set(body) == {
+        "model", "mapping_metrics", "category_accuracy", "mapping_results", "unmapped_sources", "warnings", "success_criteria", "processing", "timing",
+    }
     assert set(body["mapping_metrics"]) == {
         "mapping_accuracy", "coverage", "high_confidence_accuracy", "human_review_rate",
     }
 
 
 def test_undefined_metrics_are_serialized_as_null():
-    m = client.post("/evaluate", json=make_payload(mappings=[])).json()["mapping_metrics"]
+    m = post_evaluate(client, make_payload(mappings=[])).json()["mapping_metrics"]
     assert m["mapping_accuracy"] is None
     assert m["human_review_rate"] is None
 
 
 def test_missing_data_returns_422():
-    assert client.post("/evaluate", json={"status": True}).status_code == 422
+    assert post_evaluate(client, {"status": True}).status_code == 422
 
 
 @pytest.mark.parametrize("field", ["model", "mappings"])
 def test_missing_data_field_returns_422(field):
     payload = make_payload()
     del payload["data"][field]
-    assert client.post("/evaluate", json=payload).status_code == 422
+    assert post_evaluate(client, payload).status_code == 422
 
 
 def test_confidence_out_of_range_returns_422():
     bad = [{"source": "Employee_ID", "target": "employee_id", "confidence": 1.5}]
-    assert client.post("/evaluate", json=make_payload(mappings=bad)).status_code == 422
+    assert post_evaluate(client, make_payload(mappings=bad)).status_code == 422
 
 
 def test_mapping_results_in_response():
-    results = client.post("/evaluate", json=make_payload()).json()["mapping_results"]
+    results = post_evaluate(client, make_payload()).json()["mapping_results"]
     assert len(results) == 3
     assert results[1]["source"] == "Full_Name"
     assert results[1]["correct"] is False
@@ -83,7 +87,7 @@ def test_mapping_results_in_response():
 
 
 def test_results_agree_with_metrics():
-    body = client.post("/evaluate", json=make_payload()).json()
+    body = post_evaluate(client, make_payload()).json()
     results = body["mapping_results"]
     accuracy = sum(r["correct"] for r in results) / len(results)
     review = sum(r["needs_review"] for r in results) / len(results)
@@ -92,31 +96,85 @@ def test_results_agree_with_metrics():
 
 
 def test_unmapped_sources_in_response():
-    body = client.post("/evaluate", json=make_payload()).json()
+    body = post_evaluate(client, make_payload()).json()
     # MIXED_MAPPINGS covers 3 of the 7 benchmark columns
     assert body["unmapped_sources"] == ["Role", "Department", "Join_Date", "Status"]
 
 
 def test_unmapped_agrees_with_coverage():
-    body = client.post("/evaluate", json=make_payload()).json()
+    body = post_evaluate(client, make_payload()).json()
     assert 1 - len(body["unmapped_sources"]) / 7 == pytest.approx(body["mapping_metrics"]["coverage"])
 
 
 def test_category_accuracy_in_response():
-    ca = client.post("/evaluate", json=make_payload()).json()["category_accuracy"]
+    ca = post_evaluate(client, make_payload()).json()["category_accuracy"]
     # MIXED_MAPPINGS: Employee_ID ok, Full_Name wrong, Salary ok. All three are "easy"
     assert ca["easy"] == {"accuracy": pytest.approx(2 / 3), "correct": 2, "total": 3}
     assert ca["synonym"] == {"accuracy": None, "correct": 0, "total": 0}
 
 
 def test_category_totals_agree_with_overall_accuracy():
-    body = client.post("/evaluate", json=make_payload()).json()
+    body = post_evaluate(client, make_payload()).json()
     correct = sum(c["correct"] for c in body["category_accuracy"].values())
     total = sum(c["total"] for c in body["category_accuracy"].values())
     assert correct / total == pytest.approx(body["mapping_metrics"]["mapping_accuracy"])
 
 
-def test_schema_metrics_null_without_proposed_schema():
+# def test_schema_metrics_null_without_proposed_schema():
+#     r = post_evaluate(client, make_payload())
+#     assert r.status_code == 200
+#     assert r.json()["schema_metrics"] is None
+
+def test_unknown_ground_truth_id_returns_404():
+    r = client.post("/evaluate", params={"ground_truth_id": "nope"}, json=make_payload())
+    assert r.status_code == 404
+
+def test_missing_ground_truth_id_returns_422():
     r = client.post("/evaluate", json=make_payload())
+    assert r.status_code == 422
+
+def test_same_response_scored_against_two_ground_truths():
+    # Ground truth is per request: the same AI output gets different scores
+    base = "source,Role\naccepted_names,{}\ncategory,synonym\n"
+    payload = {"data": {"model": "m", "mappings": [
+        {"source": "Role", "target": "occupation", "confidence": 0.98}]}}
+
+    def accuracy(names):
+        r = post_evaluate(client, payload, base.format(names).encode())
+        return r.json()["mapping_metrics"]["mapping_accuracy"]
+
+    assert accuracy("job_title") == 0.0
+    assert accuracy("job_title|occupation") == 1.0
+
+def test_timing_is_reported():
+    t = post_evaluate(client, make_payload()).json()["timing"]
+    assert set(t) == {"evaluation_ms"}
+    assert isinstance(t["evaluation_ms"], float)
+    assert 0 <= t["evaluation_ms"] < 5000   # generous bound, avoids flaky failures
+
+def test_mismatched_ground_truth_warns_but_still_scores():
+    gt = b"source,Other\naccepted_names,x\ncategory,easy\n"
+    r = post_evaluate(client, make_payload(), gt)
+    body = r.json()
     assert r.status_code == 200
-    assert r.json()["schema_metrics"] is None
+    assert [w["code"] for w in body["warnings"]] == ["no_matching_sources"]
+    assert body["mapping_metrics"]["mapping_accuracy"] == 0.0
+
+def test_processing_in_response():
+    payload = make_payload()
+    payload["data"]["time"] = {"preprocessing_ms": 100, "gemini_ms": 800, "postprocessing_ms": 100}
+    payload["data"]["summary"] = {"rows": 50}
+    p = post_evaluate(client, payload).json()["processing"]
+    assert p["total_ms"] == 1000
+    assert p["per_mapping_ms"] == pytest.approx(1000 / 3, abs=0.001)    # 3 mappings
+    assert p["per_row_ms"] == 20
+
+def test_processing_is_null_without_backend_timing():
+    assert post_evaluate(client, make_payload()).json()["processing"] is None
+
+def test_success_criteria_in_response():
+    sc = post_evaluate(client, make_payload()).json()["success_criteria"]
+    # MIXED_MAPPINGS: accuracy 2/3 fails every tier
+    assert sc["highest_tier"] is None
+    assert [t["name"] for t in sc["tiers"]] == ["minimum", "target", "excellent"]
+    assert sc["tiers"][0]["status"] == "not_met"

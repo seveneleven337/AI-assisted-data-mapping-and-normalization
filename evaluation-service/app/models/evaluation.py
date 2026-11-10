@@ -1,17 +1,48 @@
 from pydantic import BaseModel, Field
 
+# PARKED(schema): backend removed proposed_schema on purpose. Kept for possible future use.
+
+class BackendTime(BaseModel):
+    preprocessing_ms: float | None = None
+    gemini_ms: float | None = None
+    postprocessing_ms: float | None = None
+
+class BackendTokens(BaseModel):
+    prompt: int | None = None
+    response: int | None = None
+    thinking: int | None = None
+    total: int | None = None
+
+class BackendSummary(BaseModel):
+    rows: int | None = None
+
 class CategoryAccuracy(BaseModel):
     accuracy: float | None   # None when the AI mapped nothing in this category
     correct: int
     total: int
 
-class CategorySchemaAccuracy(BaseModel):
-    name_accuracy: float | None    # None when no proposed field falls in this category
-    correct: int
-    total: int
-    concept_recall: float | None   # None when the benchmark has no concepts in this category
-    covered: int
-    concept_total: int             # benchmark sources in this category
+# class CategorySchemaAccuracy(BaseModel):
+#     name_accuracy: float | None    # None when no proposed field falls in this category
+#     correct: int
+#     total: int
+#     concept_recall: float | None   # None when the benchmark has no concepts in this category
+#     covered: int
+#     concept_total: int             # benchmark sources in this category
+
+class CriterionResult(BaseModel):
+    metric: str
+    operator: str                 # ">=" or "<="
+    threshold: float
+    actual: float | None
+    based_on: int                 # items behind the rate
+    status: str                   # passed | failed | not_evaluated
+
+class EvaluationTiming(BaseModel):
+    evaluation_ms: float   # time spent computing the metrics
+
+class EvaluationWarning(BaseModel):
+    code: str
+    message: str
 
 class GroundTruthItem(BaseModel):
     source_field: str
@@ -40,44 +71,76 @@ class MappingResult(BaseModel):
     difficulty_category: str | None
     reason: str | None = None
 
-class ProposedField(BaseModel):
+# class ProposedField(BaseModel):
+#     name: str
+#     dtype: str | None = None
+#     description: str | None = None
+#     sources: list[str] = []
+
+# class ProposedSchema(BaseModel):
+#     fields: list[ProposedField]
+
+# class FieldResult(BaseModel):
+#     name: str
+#     sources: list[str]
+#     expected: list[str] | None
+#     correct: bool
+#     known_concept: bool          # all sources exist in the benchmark
+#     description: str | None = None
+
+# class SchemaProposalAccuracy(BaseModel):
+#     name_accuracy: float | None
+#     concept_recall: float | None
+#     concept_precision: float | None
+#     field_results: list[FieldResult]
+#     missed_concepts: list[str]   # benchmark sources no field covers
+#     extra_fields: list[str]      # proposed fields with no benchmark concept
+
+# class SchemaIssue(BaseModel):
+#     type: str
+#     detail: str
+
+# class SchemaConsistency(BaseModel):
+#     score: float | None
+#     is_consistent: bool
+#     issues: list[SchemaIssue]
+
+# class SchemaMetrics(BaseModel):
+#     proposal_accuracy: SchemaProposalAccuracy
+#     consistency: SchemaConsistency
+#     category_accuracy: dict[str, CategorySchemaAccuracy]
+
+class TierResult(BaseModel):
     name: str
-    dtype: str | None = None
-    description: str | None = None
-    sources: list[str] = []
+    description: str
+    status: str                   # met | not_met | not_evaluated
+    passed: int
+    total: int
+    criteria: list[CriterionResult]
 
-class ProposedSchema(BaseModel):
-    fields: list[ProposedField]
+class TokenUsage(BaseModel):
+    prompt: int | None
+    response: int | None
+    thinking: int | None
+    total: int | None
+    per_mapping: float | None
 
-class FieldResult(BaseModel):
-    name: str
-    sources: list[str]
-    expected: list[str] | None
-    correct: bool
-    known_concept: bool          # all sources exist in the benchmark
-    description: str | None = None
+class ProcessingMetrics(BaseModel):
+    mapping_count: int
+    rows: int | None
+    preprocessing_ms: float | None
+    ai_ms: float | None
+    postprocessing_ms: float | None
+    total_ms: float | None            # all three stages, null if any is missing
+    ai_share: float | None            # ai_ms / total_ms, 0 to 1
+    per_mapping_ms: float | None      # total_ms / mappings (average)
+    ai_per_mapping_ms: float | None   # ai_ms / mappings (average)
+    per_row_ms: float | None          # total_ms / rows
+    tokens: TokenUsage | None
 
-class SchemaProposalAccuracy(BaseModel):
-    name_accuracy: float | None
-    concept_recall: float | None
-    concept_precision: float | None
-    field_results: list[FieldResult]
-    missed_concepts: list[str]   # benchmark sources no field covers
-    extra_fields: list[str]      # proposed fields with no benchmark concept
-
-class SchemaIssue(BaseModel):
-    type: str
-    detail: str
-
-class SchemaConsistency(BaseModel):
-    score: float | None
-    is_consistent: bool
-    issues: list[SchemaIssue]
-
-class SchemaMetrics(BaseModel):
-    proposal_accuracy: SchemaProposalAccuracy
-    consistency: SchemaConsistency
-    category_accuracy: dict[str, CategorySchemaAccuracy]
+class SuccessCriteria(BaseModel):
+    highest_tier: str | None      # strictest tier that is met, null if none
+    tiers: list[TierResult]       # least to most strict
 
 class EvaluationResponse(BaseModel):
     model: str
@@ -85,12 +148,19 @@ class EvaluationResponse(BaseModel):
     category_accuracy: dict[str, CategoryAccuracy]
     mapping_results: list[MappingResult]
     unmapped_sources: list[str]
-    schema_metrics: SchemaMetrics | None
+    # PARKED(schema): schema_metrics: SchemaMetrics | None
+    warnings: list[EvaluationWarning]
+    success_criteria: SuccessCriteria
+    processing: ProcessingMetrics | None
+    timing: EvaluationTiming
 
 class BackendData(BaseModel):
     model: str
     mappings: list[Mapping]
-    proposed_schema: ProposedSchema | None = None
+    # PARKED(schema): proposed_schema: ProposedSchema | None = None
+    time: BackendTime | None = None
+    tokens: BackendTokens | None = None
+    summary: BackendSummary | None = None
 
 class BackendResponse(BaseModel):
     data: BackendData
