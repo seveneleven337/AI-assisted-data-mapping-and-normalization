@@ -95,6 +95,50 @@ def test_detect_datetime_pattern() -> None:
     assert results[0].patterns[0].match_ratio == 1.0
 
 
+def test_dates_with_dots_are_dates_not_phone_numbers() -> None:
+    table = CSVTable(
+        columns=["join_date"],
+        rows=[
+            {"join_date": "27.05.2024"},
+            {"join_date": "11.5.2024"},
+            {"join_date": "01.06.2024"},
+        ],
+    )
+
+    results = PatternDetector().detect(table)
+
+    assert [match.pattern for match in results[0].patterns] == ["date"]
+
+
+def test_detect_dates_with_month_names() -> None:
+    table = CSVTable(
+        columns=["join_date"],
+        rows=[
+            {"join_date": "27 May 2024"},
+            {"join_date": "May 1st, 2024"},
+            {"join_date": "27. toukokuuta 2024"},
+        ],
+    )
+
+    results = PatternDetector().detect(table)
+
+    assert [match.pattern for match in results[0].patterns] == ["date"]
+
+
+def test_detect_datetimes_written_day_first() -> None:
+    table = CSVTable(
+        columns=["created_at"],
+        rows=[
+            {"created_at": "27.05.2024 14:30"},
+            {"created_at": "27/05/2024 2:30 PM"},
+        ],
+    )
+
+    results = PatternDetector().detect(table)
+
+    assert [match.pattern for match in results[0].patterns] == ["datetime"]
+
+
 def test_detect_percentage_pattern() -> None:
     table = CSVTable(
         columns=["tax_rate"],

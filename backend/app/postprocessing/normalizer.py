@@ -12,8 +12,10 @@ Per dtype:
   separators are removed. When a column contains currencies, they are moved
   to a new "<field>_currency" column right after it.
 - boolean: yes/no, y/n, true/false, t/f and 1/0 become true or false.
-- date and datetime: written in ISO 8601. The date format is chosen per
-  column from the values themselves, so 27/05/2024 is read as day/month.
+- date and datetime: read from many formats (app/preprocessing/patterns/
+  dates.py) and written as dd.mm.yyyy, with HH:MM:SS after datetimes. Whether
+  03/04/2024 is day/month or month/day is chosen per column from the values
+  themselves, so 27/05/2024 in the same column makes it day/month.
 
 Empty values stay empty. A value that cannot be converted is kept as it is
 and reported as a warning, so no data is lost. Columns that are not mapped to
@@ -23,11 +25,16 @@ a field of the proposed schema are copied unchanged.
 import re
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, time
 from decimal import Decimal
 
 from app.genai.response.models import NormalizationProposal, NormalizedField
 from app.preprocessing.csv.models import CSVTable
+from app.preprocessing.patterns.dates import (
+    LATEST_TWO_DIGIT_YEAR,
+    ParsedDate,
+    parse_date,
+)
 from app.preprocessing.patterns.detector import PatternDetector
 
 
@@ -43,14 +50,6 @@ CURRENCY_CODES_BY_SYMBOL = {
 
 TRUE_VALUES = frozenset({"true", "yes", "y", "t", "1"})
 FALSE_VALUES = frozenset({"false", "no", "n", "f", "0"})
-
-# The same formats the pattern detector recognizes. When several formats can
-# read a column equally well, the first one in this order wins, so ISO comes
-# first and day/month comes before month/day.
-DATE_FORMATS = PatternDetector.DATE_FORMATS
-DATETIME_FORMATS = PatternDetector.DATETIME_FORMATS
-DAY_FIRST = "%d/%m/%Y"
-MONTH_FIRST = "%m/%d/%Y"
 
 # How many values that could not be converted are shown in a warning.
 MAX_EXAMPLES = 3
@@ -208,15 +207,10 @@ def _converter(
         return _convert_boolean, []
 
     if field.dtype == "date":
-        return _date_converter(source, values, DATE_FORMATS, date_only=True)
+        return _date_converter(source, values, date_only=True)
 
     if field.dtype == "datetime":
-        return _date_converter(
-            source,
-            values,
-            DATETIME_FORMATS,
-            date_only=False,
-        )
+        return _date_converter(source, values, date_only=False)
 
     return (lambda value: _Value(_apply_case(value, field.text_case))), []
 
@@ -342,66 +336,128 @@ def _convert_boolean(value: str) -> _Value | None:
 def _date_converter(
     source: str,
     values: list[str],
-    formats: tuple[str, ...],
     date_only: bool,
 ) -> tuple[_Converter, list[str]]:
+    parsed = {value: parse_date(value) for value in values}
     readable = {
-        date_format: {
-            value
-            for value in values
-            if _parse_date(value, date_format) is not None
-        }
-        for date_format in formats
+        value: reading
+        for value, reading in parsed.items()
+        if reading is not None
     }
 
-    # The format that reads the most values is tried first. sorted() keeps
-    # the order of formats on a tie.
-    ordered = sorted(
-        formats,
-        key=lambda date_format: -len(readable[date_format]),
-    )
+    # A date only one order can read, as 27/05/2024 or 12/31/2024, shows the
+    # order of the column. The order with more of them is used for dates
+    # such as 03/04/2024 that could be either, and day/month on a tie.
+    day_month_only = [
+        value
+        for value, reading in readable.items()
+        if reading.month_day is None
+    ]
+    month_day_only = [
+        value
+        for value, reading in readable.items()
+        if reading.day_month is None
+    ]
+    either = [
+        value
+        for value, reading in readable.items()
+        if None not in (reading.day_month, reading.month_day)
+        and reading.day_month != reading.month_day
+    ]
+    day_first = len(day_month_only) >= len(month_day_only)
 
     def convert(value: str) -> _Value | None:
-        for date_format in ordered:
-            parsed = _parse_date(value, date_format)
+        reading = parsed[value]
 
-            if parsed is not None:
-                if date_only:
-                    return _Value(parsed.date().isoformat())
+        # A datetime needs a time. Adding 00:00 would make one up.
+        if reading is None or (not date_only and reading.time_of_day is None):
+            return None
 
-                return _Value(parsed.isoformat())
+        text = _format_date(_pick_date(reading, day_first))
 
-        return None
+        if date_only:
+            return _Value(text)
 
+        return _Value(f"{text} {reading.time_of_day:%H:%M:%S}")
+
+    order = "day/month" if day_first else "month/day"
     warnings: list[str] = []
-    chosen = ordered[0]
 
-    if chosen in (DAY_FIRST, MONTH_FIRST):
-        other = MONTH_FIRST if chosen == DAY_FIRST else DAY_FIRST
+    if day_month_only and month_day_only:
+        warning = (
+            f"Dates in '{source}' mix day/month and month/day, for example "
+            f"{day_month_only[0]!r} and {month_day_only[0]!r}. Each was "
+            "read the only way it can be."
+        )
 
-        # A day above 12, as in 27/05/2024, decides the order. Without one,
-        # values such as 03/04/2024 could be read either way.
-        decided = bool(readable[chosen] - readable[other])
+        if either:
+            warning += f" Dates that could be either were read as {order}."
 
-        if not decided and any(
-            _parse_date(value, chosen) != _parse_date(value, other)
-            for value in readable[chosen]
-        ):
-            order = "day/month" if chosen == DAY_FIRST else "month/day"
+        warnings.append(warning)
+    elif either and not (day_month_only or month_day_only):
+        warnings.append(
+            f"Dates in '{source}' could be day/month or month/day. "
+            f"They were read as {order}."
+        )
 
+    two_digit_years = [
+        value
+        for value, reading in readable.items()
+        if reading.two_digit_year and convert(value) is not None
+    ]
+
+    if two_digit_years:
+        example = two_digit_years[0]
+
+        warnings.append(
+            f"Two-digit years in '{source}' were read as years from "
+            f"{LATEST_TWO_DIGIT_YEAR - 99} to {LATEST_TWO_DIGIT_YEAR}, for "
+            f"example {example!r} as {convert(example).text}."
+        )
+
+    if date_only:
+        # Midnight is often added by exports, so removing it loses nothing.
+        with_times = [
+            value
+            for value, reading in readable.items()
+            if reading.time_of_day not in (None, time())
+        ]
+
+        if with_times:
             warnings.append(
-                f"Dates in '{source}' could be day/month or month/day. "
-                f"They were read as {order}."
+                f"Times in '{source}' were removed because the field is a "
+                f"date, for example {with_times[0]!r}."
+            )
+    else:
+        with_time_zones = [
+            value
+            for value, reading in readable.items()
+            if reading.has_time_zone
+        ]
+
+        if with_time_zones:
+            warnings.append(
+                f"Time zones in '{source}' were removed and the times kept "
+                f"as written, for example {with_time_zones[0]!r}."
             )
 
     return convert, warnings
 
 
-def _parse_date(value: str, date_format: str) -> datetime | None:
-    try:
-        return datetime.strptime(value, date_format)
-    except ValueError:
-        return None
+def _pick_date(reading: ParsedDate, day_first: bool) -> date:
+    if reading.day_month is None:
+        return reading.month_day
+
+    if reading.month_day is None or day_first:
+        return reading.day_month
+
+    return reading.month_day
+
+
+def _format_date(day: date) -> str:
+    # Written by hand, because strftime does not pad years before 1000 to
+    # four digits on every platform.
+    return f"{day.day:02d}.{day.month:02d}.{day.year:04d}"
 
 
 def _apply_case(value: str, text_case: str) -> str:

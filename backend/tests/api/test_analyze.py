@@ -1,8 +1,10 @@
 import re
 from collections.abc import Iterator
+from io import BytesIO
 
 import pytest
 from fastapi.testclient import TestClient
+from openpyxl import load_workbook
 
 from app.api.routes import analyze as analyze_route
 from app.api.routes.analyze import get_gemini_client
@@ -15,6 +17,7 @@ from app.genai.llm.gemini import (
 )
 from app.genai.response.models import NormalizationProposal
 from app.main import app
+from app.postprocessing.export import read_analysis
 
 
 client = TestClient(app)
@@ -227,12 +230,30 @@ def test_analyze_download_id_downloads_normalized_table(
 
     assert download.status_code == 200
     assert download.headers["content-disposition"] == (
-        'attachment; filename="employees_normalized.csv"'
+        'attachment; filename="employees_normalized.xlsx"'
     )
-    assert download.text == (
-        "name,email\r\n"
-        "Alice,alice@example.com\r\n"
+
+    worksheet = load_workbook(BytesIO(download.content)).active
+
+    assert list(worksheet.iter_rows(values_only=True)) == [
+        ("name", "email"),
+        ("Alice", "alice@example.com"),
+    ]
+
+
+def test_analyze_response_is_stored_in_the_download_metadata(
+    fake_gemini: FakeGeminiClient,
+) -> None:
+    response = post_csv(
+        "name,email\n"
+        "Alice,Alice@Example.COM\n",
     )
+
+    download = client.get(
+        f"/normalize/{response.json()['data']['download_id']}"
+    )
+
+    assert read_analysis(download.content) == response.json()
 
 
 def test_analyze_measures_real_time_in_whole_ms(

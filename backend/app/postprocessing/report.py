@@ -10,7 +10,7 @@ warnings and the normalized table are added. Fields that no column maps to are
 reported as warnings.
 
 The normalized table holds every row, with the values already normalized by
-the backend (see normalizer.py). /normalize turns it into a CSV download.
+the backend (see normalizer.py). /normalize turns it into an Excel download.
 """
 
 from typing import Any
@@ -85,7 +85,7 @@ def build_report(
             "warnings": len(warnings),
         },
         "warnings": warnings,
-        # Sent unchanged to /normalize to download it as CSV.
+        # Saved unchanged so /normalize can download it as an Excel file.
         "normalized": {
             "columns": normalized.columns,
             "rows": normalized.rows,
