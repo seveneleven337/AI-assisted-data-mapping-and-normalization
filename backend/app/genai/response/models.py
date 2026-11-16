@@ -9,7 +9,15 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 
-DType = Literal["string", "integer", "float", "boolean", "date", "datetime"]
+DType = Literal[
+    "string",
+    "integer",
+    "float",
+    "boolean",
+    "date",
+    "datetime",
+    "identifier",
+]
 TextCase = Literal["lower", "upper", "title", "none"]
 
 
@@ -21,15 +29,19 @@ class NormalizedField(BaseModel):
         description=(
             "Data type of the field. The system converts every value of "
             "the field to it. Use integer or float for money amounts; the "
-            "system moves the currency to a separate column."
+            "system moves the currency to a separate column. Use "
+            "identifier, not integer, for IDs and numbers that name "
+            "something, such as employee numbers; the system removes "
+            "letters that do not tell the IDs apart, as in emp-1000, and "
+            "keeps leading zeros."
         ),
     )
     text_case: TextCase = Field(
         description=(
-            "Case the system applies to the values of a string field so "
-            "they are consistent, for example title for names and job "
-            "titles, lower for emails and upper for codes. Use none for "
-            "free text, identifiers and fields that are not strings."
+            "Case the system applies to the values of a string or "
+            "identifier field so they are consistent, for example title "
+            "for names and job titles, lower for emails and upper for "
+            "codes. Use none for free text and fields that are not text."
         ),
     )
     description: str = Field(

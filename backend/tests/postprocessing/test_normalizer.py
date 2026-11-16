@@ -208,6 +208,83 @@ def test_boolean_values_become_true_or_false(
     assert column(result) == [expected]
 
 
+def test_ids_keep_only_their_numbers_when_the_letters_are_the_same() -> None:
+    result = normalize(
+        ["emp-1000", "1001", "EMP_1002", "Emp 1003", "#1004", "1005.0"],
+        "identifier",
+    )
+
+    assert column(result) == ["1000", "1001", "1002", "1003", "1004", "1005"]
+    assert result.warnings == [
+        "Letters and symbols that do not tell the IDs apart were removed "
+        "from 'source', for example 'emp-1000' became 1000.",
+    ]
+
+
+def test_ids_with_the_same_letters_everywhere_keep_only_their_numbers() -> None:
+    result = normalize(["EMP-0042", "EMP-0043", "emp0044"], "identifier")
+
+    # Leading zeros are part of the number as written.
+    assert column(result) == ["0042", "0043", "0044"]
+
+
+def test_ids_written_the_same_way_become_the_same_number() -> None:
+    result = normalize(["EMP-1000", "emp1000", "1001"], "identifier")
+
+    assert column(result) == ["1000", "1000", "1001"]
+
+
+def test_ids_keep_different_letters_that_tell_them_apart() -> None:
+    result = normalize(["HR-1001", "IT-1001", "hr-1002"], "identifier", "upper")
+
+    assert column(result) == ["HR-1001", "IT-1001", "HR-1002"]
+    assert result.warnings == []
+
+
+@pytest.mark.parametrize(
+    "values",
+    [
+        ["X7K9P2", "1001", "emp-1002"],
+        ["1001A", "1001B", "1002"],
+        ["emp-1000", "E-1001"],
+    ],
+)
+def test_ids_keep_letters_that_are_part_of_them(values: list[str]) -> None:
+    result = normalize(values, "identifier")
+
+    assert column(result) == values
+    assert result.warnings == []
+
+
+def test_ids_are_kept_when_removing_letters_would_join_two_ids() -> None:
+    result = normalize(["emp-1000", "1000", "emp-1001"], "identifier")
+
+    assert column(result) == ["emp-1000", "1000", "emp-1001"]
+    assert result.warnings == [
+        "Removing the letters from the IDs in 'source' would make "
+        "'emp-1000' and '1000' the same ID, so the IDs were kept as written.",
+    ]
+
+
+def test_ids_without_letters_are_unchanged() -> None:
+    result = normalize(["1001", " 1002 ", ""], "identifier")
+
+    assert column(result) == ["1001", "1002", ""]
+    assert result.warnings == []
+
+
+def test_values_without_a_number_are_not_ids() -> None:
+    result = normalize(["emp-1000", "1001", "N/A"], "identifier")
+
+    assert column(result) == ["1000", "1001", "N/A"]
+    assert result.warnings == [
+        "Letters and symbols that do not tell the IDs apart were removed "
+        "from 'source', for example 'emp-1000' became 1000.",
+        "1 of 3 values in 'source' could not be converted to identifier and "
+        "were kept as they are, for example 'N/A'.",
+    ]
+
+
 # 27 May 2024, written in every way the normalizer reads.
 SAME_DAY = [
     "2024-05-27",

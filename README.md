@@ -170,7 +170,7 @@ For Gemini errors, `message` contains Gemini's own message, and the full error i
 
 ## Normalization Rules
 
-For each field of the proposed schema, Gemini chooses a `dtype` (`string`, `integer`, `float`, `boolean`, `date` or `datetime`) and a `text_case` (`lower`, `upper`, `title` or `none`). The backend (`app/postprocessing/normalizer.py`) then converts every value of each mapped column with the rules below.
+For each field of the proposed schema, Gemini chooses a `dtype` (`string`, `integer`, `float`, `boolean`, `date`, `datetime` or `identifier`) and a `text_case` (`lower`, `upper`, `title` or `none`). The backend (`app/postprocessing/normalizer.py`) then converts every value of each mapped column with the rules below.
 
 ### General Rules
 
@@ -190,7 +190,7 @@ The spaces are cleaned, then the proposed `text_case` is applied:
 | `lower` | All letters lowercase. | `ALICE@EXAMPLE.COM` → `alice@example.com` |
 | `upper` | All letters uppercase. | `ab-12` → `AB-12` |
 | `title` | A letter that follows anything other than a letter, digit or apostrophe is capitalized. All other letters are lowercased. | `FINANCIAL ANALYST` → `Financial Analyst`, `jean-luc` → `Jean-Luc`, `r&d` → `R&D`, `don't` → `Don't`, `3rd floor` → `3rd Floor` |
-| `none` | Only the spaces are cleaned. Gemini uses it for identifiers and free text. | `emp-1036` → `emp-1036` |
+| `none` | Only the spaces are cleaned. Gemini uses it for free text. | `Likes  hiking` → `Likes hiking` |
 
 ### `integer` and `float`
 
@@ -220,6 +220,24 @@ The spaces are cleaned, then the proposed `text_case` is applied:
 Case doesn't matter. `true`, `yes`, `y`, `t` and `1` become `true`, and `false`, `no`, `n`, `f` and `0` become `false`. Any other value can't be converted.
 
 Pattern detection in preprocessing does not count `1`/`0` and `t`/`f` as booleans, because they are easily confused with counts and codes. Once Gemini proposes `boolean` for a field, they are converted.
+
+### `identifier`
+
+Gemini uses `identifier` for IDs and numbers that name something, such as employee numbers. An ID is reduced to its number when the letters in it don't tell the IDs apart. This is decided per column from all of its values:
+
+| Column | Result | Why |
+|---|---|---|
+| `emp-1000`, `1001`, `EMP_1002`, `#1003` | `1000`, `1001`, `1002`, `1003` | The only letters are the same in every ID that has them. Case and the symbols between the letters and the number don't matter. |
+| `EMP-0042`, `EMP-0043` | `0042`, `0043` | The number is kept as written, with its leading zeros. |
+| `HR-1001`, `IT-1001` | kept | Different letters tell the IDs apart. |
+| `X7K9P2`, `1001A` | kept | Letters inside or after the number are part of the ID. |
+| `emp-1000`, `1000` | kept, with a warning | Without the letters they would be one ID, though the file may mean two. |
+
+- A column whose IDs are reduced gets a warning with an example.
+- When the letters are kept, the IDs are handled like a `string`, with the proposed `text_case`.
+- Different abbreviations count as different letters, so `E-1001` and `emp-1000` are kept.
+- `1005.0`, as Excel sometimes writes whole numbers, becomes `1005`.
+- A value without a number, such as `N/A`, can't be converted.
 
 ### `date` and `datetime`
 

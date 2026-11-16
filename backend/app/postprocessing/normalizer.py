@@ -16,6 +16,9 @@ Per dtype:
   dates.py) and written as dd.mm.yyyy, with HH:MM:SS after datetimes. Whether
   03/04/2024 is day/month or month/day is chosen per column from the values
   themselves, so 27/05/2024 in the same column makes it day/month.
+- identifier: reduced to its number, as emp-1000 to 1000, when the letters in
+  the column do not tell the IDs apart. Whether they do is decided per column
+  from the values themselves. Otherwise it is handled like a string.
 
 Empty values stay empty. A value that cannot be converted is kept as it is
 and reported as a warning, so no data is lost. Columns that are not mapped to
@@ -67,6 +70,13 @@ _DIGITS = re.compile(r"[0-9]+")
 
 # A space between digit groups, as in 1 000 000.
 _GROUP_SPACE = re.compile(r"(?<=[0-9])\s(?=[0-9]{3}(?![0-9]))")
+
+# An ID with letters, symbols or nothing before its number, as emp-1000,
+# EMP_1000, E1000, No. 1000, #1000 or 1000. Excel sometimes writes whole
+# numbers with .0 after them.
+_NUMBERED_ID = re.compile(
+    r"(?P<letters>[^\W\d_]*)[\s#._:/-]*(?P<number>[0-9]+)(?:\.0)?"
+)
 
 
 @dataclass(frozen=True)
@@ -212,6 +222,9 @@ def _converter(
     if field.dtype == "datetime":
         return _date_converter(source, values, date_only=False)
 
+    if field.dtype == "identifier":
+        return _identifier_converter(source, field, values)
+
     return (lambda value: _Value(_apply_case(value, field.text_case))), []
 
 
@@ -319,6 +332,80 @@ def _number_marks(text: str) -> tuple[str | None, str | None]:
         return ".", None
 
     return None, None
+
+
+def _identifier_converter(
+    source: str,
+    field: NormalizedField,
+    values: list[str],
+) -> tuple[_Converter, list[str]]:
+    def keep(value: str) -> _Value:
+        return _Value(_apply_case(value, field.text_case))
+
+    matches = {value: _NUMBERED_ID.fullmatch(value) for value in values}
+
+    # Letters inside or after the number, as in X7K9P2 or 1001A, are part of
+    # the ID.
+    if any(
+        match is None and any(character.isdigit() for character in value)
+        for value, match in matches.items()
+    ):
+        return keep, []
+
+    numbered = {
+        value: match
+        for value, match in matches.items()
+        if match is not None
+    }
+
+    letters = {match["letters"].casefold() for match in numbered.values()}
+
+    # Different letters, as in HR-1001 and IT-1001, tell the IDs apart.
+    if len(letters - {""}) > 1:
+        return keep, []
+
+    # For each number, one value for each way it is written, ignoring case
+    # and symbols, so EMP-1000 and emp1000 are one way and 1000 another.
+    ways: dict[str, dict[str, str]] = {}
+
+    for value, match in numbered.items():
+        ways.setdefault(match["number"], {}).setdefault(
+            match["letters"].casefold(),
+            value,
+        )
+
+    for written in ways.values():
+        # Without the letters, emp-1000 and 1000 would become one ID,
+        # though the file may mean two.
+        if len(written) > 1:
+            first, second = list(written.values())[:2]
+
+            return keep, [
+                f"Removing the letters from the IDs in '{source}' would make "
+                f"{first!r} and {second!r} the same ID, so the IDs were kept "
+                "as written."
+            ]
+
+    def convert(value: str) -> _Value | None:
+        match = matches[value]
+
+        # A value without a number, such as N/A, is not an ID.
+        return None if match is None else _Value(match["number"])
+
+    changed = [
+        value
+        for value, match in numbered.items()
+        if value != match["number"]
+    ]
+
+    if not changed:
+        return convert, []
+
+    return convert, [
+        f"Letters and symbols that do not tell the IDs apart were removed "
+        f"from '{source}', for example {changed[0]!r} became "
+        f"{numbered[changed[0]]['number']}."
+    ]
 
 
 def _convert_boolean(value: str) -> _Value | None:
