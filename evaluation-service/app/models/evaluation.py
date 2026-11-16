@@ -2,6 +2,11 @@ from pydantic import BaseModel, Field
 
 # PARKED(schema): backend removed proposed_schema on purpose. Kept for possible future use.
 
+class BackendDomain(BaseModel):
+    sent: bool | None = None            # domain knowledge requested in the UI
+    name: str | None = None
+    has_knowledge: bool | None = None   # the backend had knowledge for that domain
+
 class BackendTime(BaseModel):
     preprocessing_ms: float | None = None
     gemini_ms: float | None = None
@@ -144,6 +149,7 @@ class SuccessCriteria(BaseModel):
 
 class EvaluationResponse(BaseModel):
     model: str
+    domain_knowledge_used: bool | None
     mapping_metrics: MappingMetrics
     category_accuracy: dict[str, CategoryAccuracy]
     mapping_results: list[MappingResult]
@@ -156,6 +162,7 @@ class EvaluationResponse(BaseModel):
 
 class BackendData(BaseModel):
     model: str
+    domain: BackendDomain | None = None
     mappings: list[Mapping]
     # PARKED(schema): proposed_schema: ProposedSchema | None = None
     time: BackendTime | None = None

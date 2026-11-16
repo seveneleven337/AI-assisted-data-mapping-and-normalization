@@ -9,6 +9,7 @@ from app.models.ground_truth import GroundTruthFile
 from app.services.category_accuracy import calculate_category_accuracy
 from app.services.common import build_categories, build_truth
 from app.services.coverage import calculate_coverage
+from app.services.domain import domain_knowledge_used
 from app.services.high_confidence_accuracy import calculate_high_confidence_accuracy
 from app.services.human_review import calculate_review_rate
 from app.services.mapping_accuracy import calculate_mapping_accuracy
@@ -48,6 +49,7 @@ def run_evaluation(backend: BackendResponse, ground_truth: GroundTruthFile) -> E
 
     response = EvaluationResponse(
         model=backend.data.model,
+        domain_knowledge_used=domain_knowledge_used(backend.data.domain),
         mapping_metrics=mapping_metrics,
         category_accuracy=calculate_category_accuracy(mappings, truth, categories),
         mapping_results=build_mapping_results(mappings, truth, categories),
