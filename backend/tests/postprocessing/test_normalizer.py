@@ -285,6 +285,56 @@ def test_values_without_a_number_are_not_ids() -> None:
     ]
 
 
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ("M. Meikäläinen 0", "M. Meikäläinen"),
+        ("MEIKÄLÄINEN MATTI 1", "Meikäläinen Matti"),
+        ("Matti #12", "Matti"),
+        ("Matti (3)", "Matti"),
+        ("Matti - 4", "Matti"),
+        ("Matti5 Meikäläinen", "Matti Meikäläinen"),
+        ("7 Matti Meikäläinen", "Matti Meikäläinen"),
+        ("Meikäläinen, Matti 8", "Meikäläinen, Matti"),
+        ("Anna-Liisa Virtanen", "Anna-Liisa Virtanen"),
+    ],
+)
+def test_person_names_lose_their_numbers(value: str, expected: str) -> None:
+    result = normalize([value], "person_name", "title")
+
+    assert column(result) == [expected]
+
+
+def test_warns_when_numbers_are_removed_from_names() -> None:
+    result = normalize(
+        ["Anna Virtanen", "M. Meikäläinen 0", "MEIKÄLÄINEN MATTI 1"],
+        "person_name",
+        "title",
+    )
+
+    assert result.warnings == [
+        "Numbers were removed from the names in 'source', for example "
+        "'M. Meikäläinen 0' became 'M. Meikäläinen'.",
+    ]
+
+
+def test_person_names_without_numbers_have_no_warning() -> None:
+    result = normalize(["anna virtanen"], "person_name", "title")
+
+    assert column(result) == ["Anna Virtanen"]
+    assert result.warnings == []
+
+
+def test_values_that_are_only_numbers_are_not_names() -> None:
+    result = normalize(["Anna Virtanen", "1001", "#2"], "person_name")
+
+    assert column(result) == ["Anna Virtanen", "1001", "#2"]
+    assert result.warnings == [
+        "2 of 3 values in 'source' could not be converted to person_name "
+        "and were kept as they are, for example '1001', '#2'.",
+    ]
+
+
 # 27 May 2024, written in every way the normalizer reads.
 SAME_DAY = [
     "2024-05-27",
@@ -547,6 +597,31 @@ def test_empty_values_stay_empty_without_warning() -> None:
 
     assert column(result) == ["", "", "27.05.2024"]
     assert result.warnings == []
+
+
+def test_counts_rows_the_proposal_changed_and_rows_it_could_not_convert() -> None:
+    table = CSVTable(
+        columns=["name", "salary", "notes"],
+        rows=[
+            # Only the column names change.
+            {"name": "Alice", "salary": "3200", "notes": "x"},
+            # Case and currency change.
+            {"name": "BOB", "salary": "4100 EUR", "notes": "y"},
+            # The salary cannot be converted.
+            {"name": "Carol", "salary": "a lot", "notes": "z"},
+            # Changed, and one value cannot be converted.
+            {"name": "  dave ", "salary": "n/a", "notes": "w"},
+        ],
+    )
+    proposal = build_proposal(
+        [("full_name", "string", "title"), ("pay", "integer", "none")],
+        [("name", "full_name"), ("salary", "pay")],
+    )
+
+    result = normalize_table(table, proposal)
+
+    assert result.rows_changed == 2
+    assert result.rows_with_unconverted_values == 2
 
 
 def test_unmapped_columns_and_unknown_targets_are_copied_unchanged() -> None:

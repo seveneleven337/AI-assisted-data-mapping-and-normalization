@@ -103,6 +103,13 @@ async def analyze(
     # The tokens Gemini counted for generating the proposal.
     report["tokens"] = asdict(result.tokens) if result.tokens else None
 
+    # The domain as used in the prompt. An empty domain counts as not sent.
+    report["domain"] = {
+        "sent": prepared.domain is not None,
+        "name": prepared.domain,
+        "has_knowledge": prepared.has_domain_knowledge,
+    }
+
     response = APIResponse.success(
         message="Normalization proposal created.",
         data=report,

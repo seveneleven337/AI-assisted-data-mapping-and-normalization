@@ -19,6 +19,8 @@ Per dtype:
 - identifier: reduced to its number, as emp-1000 to 1000, when the letters in
   the column do not tell the IDs apart. Whether they do is decided per column
   from the values themselves. Otherwise it is handled like a string.
+- person_name: numbers are removed, as Matti Meikäläinen 1 becomes Matti
+  Meikäläinen, and then it is handled like a string.
 
 Empty values stay empty. A value that cannot be converted is kept as it is
 and reported as a warning, so no data is lost. Columns that are not mapped to
@@ -78,12 +80,26 @@ _NUMBERED_ID = re.compile(
     r"(?P<letters>[^\W\d_]*)[\s#._:/-]*(?P<number>[0-9]+)(?:\.0)?"
 )
 
+# A number in a person's name, alone or with # or brackets, as in Matti 1,
+# Matti #1, Matti (1) or Matti1.
+_NAME_NUMBER = re.compile(r"[(\[]?\s*#?[0-9]+\s*[)\]]?")
+
+# Left at the start or end of a name once its number is removed, as the - in
+# "Matti - 1". A dot is kept at the end, where it ends an initial or Jr.
+_NAME_START = " ,;:_/#-."
+_NAME_END = " ,;:_/#-"
+
 
 @dataclass(frozen=True)
 class NormalizedTable:
     columns: list[str]
     rows: list[dict[str, str]]
     warnings: list[str]
+    # Rows where the proposal changed at least one value. Renaming a column
+    # does not change its values.
+    rows_changed: int = 0
+    # Rows with at least one value that could not be converted.
+    rows_with_unconverted_values: int = 0
 
 
 @dataclass(frozen=True)
@@ -118,6 +134,8 @@ def normalize_table(
 
     columns: list[_Column] = []
     warnings: list[str] = []
+    changed_rows: set[int] = set()
+    unconverted_rows: set[int] = set()
 
     for source in table.columns:
         values = [row.get(source, "") for row in table.rows]
@@ -130,11 +148,16 @@ def normalize_table(
             columns.append(_Column(target or source, source, values))
             continue
 
-        normalized, currencies, column_warnings = _normalize_column(
-            source,
-            values,
-            field,
+        normalized, currencies, column_warnings, failed_rows = (
+            _normalize_column(source, values, field)
         )
+
+        changed_rows.update(
+            index
+            for index, (original, value) in enumerate(zip(values, normalized))
+            if value != original
+        )
+        unconverted_rows.update(failed_rows)
 
         columns.append(_Column(field.name, source, normalized))
 
@@ -155,14 +178,20 @@ def normalize_table(
         for index in range(len(table.rows))
     ]
 
-    return NormalizedTable(columns=names, rows=rows, warnings=warnings)
+    return NormalizedTable(
+        columns=names,
+        rows=rows,
+        warnings=warnings,
+        rows_changed=len(changed_rows),
+        rows_with_unconverted_values=len(unconverted_rows),
+    )
 
 
 def _normalize_column(
     source: str,
     values: list[str],
     field: NormalizedField,
-) -> tuple[list[str], list[str], list[str]]:
+) -> tuple[list[str], list[str], list[str], list[int]]:
     cleaned = [" ".join(value.split()) for value in values]
     distinct = list(dict.fromkeys(value for value in cleaned if value))
 
@@ -174,19 +203,19 @@ def _normalize_column(
 
     normalized: list[str] = []
     currencies: list[str] = []
-    failed = 0
+    failed_rows: list[int] = []
 
-    for original, value in zip(values, cleaned):
+    for index, (original, value) in enumerate(zip(values, cleaned)):
         result = converted[value] if value else _Value("")
 
         if result is None:
-            failed += 1
+            failed_rows.append(index)
             result = _Value(original)
 
         normalized.append(result.text)
         currencies.append(result.currency)
 
-    if failed:
+    if failed_rows:
         examples = [
             value
             for value in distinct
@@ -194,12 +223,12 @@ def _normalize_column(
         ][:MAX_EXAMPLES]
 
         warnings.append(
-            f"{failed} of {len(values)} values in '{source}' could not be "
-            f"converted to {field.dtype} and were kept as they are, for "
+            f"{len(failed_rows)} of {len(values)} values in '{source}' could "
+            f"not be converted to {field.dtype} and were kept as they are, for "
             f"example {', '.join(repr(value) for value in examples)}."
         )
 
-    return normalized, currencies, warnings
+    return normalized, currencies, warnings, failed_rows
 
 
 def _converter(
@@ -224,6 +253,9 @@ def _converter(
 
     if field.dtype == "identifier":
         return _identifier_converter(source, field, values)
+
+    if field.dtype == "person_name":
+        return _person_name_converter(source, field, values)
 
     return (lambda value: _Value(_apply_case(value, field.text_case))), []
 
@@ -405,6 +437,38 @@ def _identifier_converter(
         f"Letters and symbols that do not tell the IDs apart were removed "
         f"from '{source}', for example {changed[0]!r} became "
         f"{numbered[changed[0]]['number']}."
+    ]
+
+
+def _person_name_converter(
+    source: str,
+    field: NormalizedField,
+    values: list[str],
+) -> tuple[_Converter, list[str]]:
+    def convert(value: str) -> _Value | None:
+        name = " ".join(_NAME_NUMBER.sub(" ", value).split())
+        name = name.lstrip(_NAME_START).rstrip(_NAME_END)
+
+        # A value that is only a number, such as 1001, is not a name.
+        if not any(character.isalpha() for character in name):
+            return None
+
+        return _Value(_apply_case(name, field.text_case))
+
+    with_numbers = [
+        value
+        for value in values
+        if _NAME_NUMBER.search(value) and convert(value) is not None
+    ]
+
+    if not with_numbers:
+        return convert, []
+
+    example = with_numbers[0]
+
+    return convert, [
+        f"Numbers were removed from the names in '{source}', for example "
+        f"{example!r} became {convert(example).text!r}."
     ]
 
 

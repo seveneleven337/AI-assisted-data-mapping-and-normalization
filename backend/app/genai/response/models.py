@@ -17,6 +17,7 @@ DType = Literal[
     "date",
     "datetime",
     "identifier",
+    "person_name",
 ]
 TextCase = Literal["lower", "upper", "title", "none"]
 
@@ -33,13 +34,14 @@ class NormalizedField(BaseModel):
             "identifier, not integer, for IDs and numbers that name "
             "something, such as employee numbers; the system removes "
             "letters that do not tell the IDs apart, as in emp-1000, and "
-            "keeps leading zeros."
+            "keeps leading zeros. Use person_name for names of people; the "
+            "system removes numbers from them, as in Matti Meikäläinen 1."
         ),
     )
     text_case: TextCase = Field(
         description=(
-            "Case the system applies to the values of a string or "
-            "identifier field so they are consistent, for example title "
+            "Case the system applies to the values of a string, identifier "
+            "or person_name field so they are consistent, for example title "
             "for names and job titles, lower for emails and upper for "
             "codes. Use none for free text and fields that are not text."
         ),

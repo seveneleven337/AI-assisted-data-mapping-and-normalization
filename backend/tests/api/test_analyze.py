@@ -155,11 +155,14 @@ def test_analyze_returns_report(
             ],
             "summary": {
                 "rows": 1,
-                "schema_fields": 1,
-                "source_columns": 2,
-                "mapped_columns": 1,
-                "high_confidence": 1,
-                "review_required": 0,
+                "rows_changed": 1,
+                "rows_with_unconverted_values": 0,
+                "columns_in_file": 2,
+                "columns_mapped_by_gemini": 1,
+                "columns_not_mapped": 1,
+                "fields_proposed_by_gemini": 1,
+                "mappings_high_confidence": 1,
+                "mappings_to_review": 0,
                 "review_threshold": 0.95,
                 "warnings": 1,
             },
@@ -186,6 +189,7 @@ def test_analyze_returns_report(
                 "thinking": 300,
                 "total": 465,
             },
+            "domain": {"sent": True, "name": "hr", "has_knowledge": True},
         },
     }
 
@@ -203,6 +207,7 @@ def test_analyze_shows_mappings_first_and_download_id_last(
         "model",
         "time",
         "tokens",
+        "domain",
         "download_id",
     ]
 
@@ -254,6 +259,30 @@ def test_analyze_response_is_stored_in_the_download_metadata(
     )
 
     assert read_analysis(download.content) == response.json()
+
+
+@pytest.mark.parametrize(
+    ("domain", "expected"),
+    [
+        (None, {"sent": False, "name": None, "has_knowledge": False}),
+        ("   ", {"sent": False, "name": None, "has_knowledge": False}),
+        (" HR ", {"sent": True, "name": "hr", "has_knowledge": True}),
+        ("Finance", {"sent": True, "name": "finance", "has_knowledge": False}),
+    ],
+)
+def test_analyze_shows_the_domain_in_the_response_and_metadata(
+    fake_gemini: FakeGeminiClient,
+    domain: str | None,
+    expected: dict[str, object],
+) -> None:
+    response = post_csv("email\nalice@example.com\n", domain=domain)
+    data = response.json()["data"]
+
+    assert data["domain"] == expected
+
+    download = client.get(f"/normalize/{data['download_id']}")
+
+    assert read_analysis(download.content)["data"]["domain"] == expected
 
 
 def test_analyze_measures_real_time_in_whole_ms(

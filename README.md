@@ -102,7 +102,21 @@ Form fields:
   ```
 
   `confidence` is from 0 to 1. A mapping below the review threshold (0.95) gets the status `review_required` instead of `high_confidence`. If the target is not in the proposed schema, `dtype` and `description` are `null`.
-- `summary`: counts of rows, schema fields, source and mapped columns, high-confidence mappings, mappings to review, and warnings.
+- `summary`: counts for the whole request. Names with `by_gemini` count what comes from Gemini's proposal.
+
+  | Field | Counts |
+  |---|---|
+  | `rows` | Every row of the file. All of them are normalized with Gemini's proposal. |
+  | `rows_changed` | Rows where the proposal changed at least one value, for example its case, spaces, currency or date format. Renaming a column doesn't count. |
+  | `rows_with_unconverted_values` | Rows with at least one value that couldn't be converted and was kept as it was. |
+  | `columns_in_file` | Columns in the uploaded CSV. |
+  | `columns_mapped_by_gemini` | Columns Gemini mapped to a field. |
+  | `columns_not_mapped` | Columns Gemini left without a mapping. They keep their name and values. |
+  | `fields_proposed_by_gemini` | Fields in the schema Gemini proposed. |
+  | `mappings_high_confidence` | Mappings at or above `review_threshold`. |
+  | `mappings_to_review` | Mappings below `review_threshold`, which a person should check. |
+  | `review_threshold` | The confidence a mapping needs to be `high_confidence` (0.95). |
+  | `warnings` | Entries in `warnings`. |
 - `warnings`: for example unmapped columns, several columns mapped to the same field, proposed fields with no source column, or values that could not be converted.
 - `normalized`: the whole normalized table, as `columns` (in order) and `rows` (one object per row), to show to the user. [Normalization Rules](#normalization-rules) explains how each value is converted.
 - `model`: the Gemini model that was used.
@@ -115,6 +129,10 @@ Form fields:
   - `response`: the generated proposal.
   - `thinking`: the model's reasoning before it answers, billed as output like `response`.
   - `total`: all of the above together.
+- `domain`: the domain the request sent, as it was used in the prompt.
+  - `sent`: `false` when no domain was sent. An empty or blank domain counts as not sent.
+  - `name`: the domain, trimmed and lowercase, for example `hr`, or `null` when none was sent.
+  - `has_knowledge`: `true` when the domain has built-in knowledge, so its dictionary of known concepts was added to the prompt.
 - `download_id`: the ID for downloading the normalized table as an Excel file from [`GET /normalize/{download_id}`](#get-normalizedownload_id). It is valid for 30 minutes.
 
 Confidence is the AI's own estimate, not a calibrated probability. A confidence of 0.95 does not mean the mapping is correct 95% of the time.
@@ -170,7 +188,7 @@ For Gemini errors, `message` contains Gemini's own message, and the full error i
 
 ## Normalization Rules
 
-For each field of the proposed schema, Gemini chooses a `dtype` (`string`, `integer`, `float`, `boolean`, `date`, `datetime` or `identifier`) and a `text_case` (`lower`, `upper`, `title` or `none`). The backend (`app/postprocessing/normalizer.py`) then converts every value of each mapped column with the rules below.
+For each field of the proposed schema, Gemini chooses a `dtype` (`string`, `integer`, `float`, `boolean`, `date`, `datetime`, `identifier` or `person_name`) and a `text_case` (`lower`, `upper`, `title` or `none`). The backend (`app/postprocessing/normalizer.py`) then converts every value of each mapped column with the rules below.
 
 ### General Rules
 
@@ -238,6 +256,22 @@ Gemini uses `identifier` for IDs and numbers that name something, such as employ
 - Different abbreviations count as different letters, so `E-1001` and `emp-1000` are kept.
 - `1005.0`, as Excel sometimes writes whole numbers, becomes `1005`.
 - A value without a number, such as `N/A`, can't be converted.
+
+### `person_name`
+
+Gemini uses `person_name` for the names of people. People's names don't contain numbers, so numbers are removed, together with a `#` or brackets around them. Then the name is handled like a `string`, with the proposed `text_case`:
+
+| Value | Result with `title` |
+|---|---|
+| `M. Meikäläinen 0` | `M. Meikäläinen` |
+| `MEIKÄLÄINEN MATTI 1` | `Meikäläinen Matti` |
+| `Matti #12`, `Matti (3)`, `Matti - 4` | `Matti` |
+| `Matti5 Meikäläinen`, `7 Matti Meikäläinen` | `Matti Meikäläinen` |
+
+- A column whose names lose numbers gets a warning with an example.
+- A value that is only a number, such as `1001`, isn't a name and can't be converted.
+- Other text keeps its numbers. Gemini uses `string` for things like `iPhone 15` or `Floor 3`.
+- Names written in different orders aren't unified: `M. Meikäläinen` and `Meikäläinen Matti` stay different.
 
 ### `date` and `datetime`
 

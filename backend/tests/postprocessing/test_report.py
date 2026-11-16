@@ -186,11 +186,14 @@ def test_build_report_returns_structured_result() -> None:
         ],
         "summary": {
             "rows": 3,
-            "schema_fields": 2,
-            "source_columns": 2,
-            "mapped_columns": 2,
-            "high_confidence": 1,
-            "review_required": 1,
+            "rows_changed": 3,
+            "rows_with_unconverted_values": 0,
+            "columns_in_file": 2,
+            "columns_mapped_by_gemini": 2,
+            "columns_not_mapped": 0,
+            "fields_proposed_by_gemini": 2,
+            "mappings_high_confidence": 1,
+            "mappings_to_review": 1,
             "review_threshold": 0.95,
             "warnings": 0,
         },
@@ -284,7 +287,7 @@ def test_build_report_warns_about_unused_schema_fields() -> None:
         mapping["target"]
         for mapping in report["mappings"]
     ]
-    assert report["summary"]["schema_fields"] == 3
+    assert report["summary"]["fields_proposed_by_gemini"] == 3
     assert report["warnings"] == [
         "Proposed field 'bonus' has no source column.",
     ]
