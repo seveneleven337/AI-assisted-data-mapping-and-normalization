@@ -103,19 +103,31 @@ async def analyze(
     # The tokens Gemini counted for generating the proposal.
     report["tokens"] = asdict(result.tokens) if result.tokens else None
 
-    # Save the normalized table so it can be downloaded without a request body.
+    # The domain as used in the prompt. An empty domain counts as not sent.
+    report["domain"] = {
+        "sent": prepared.domain is not None,
+        "name": prepared.domain,
+        "has_knowledge": prepared.has_domain_knowledge,
+    }
+
+    response = APIResponse.success(
+        message="Normalization proposal created.",
+        data=report,
+    )
+
+    # Save the normalized table so it can be downloaded without a request
+    # body, with this response for the download's metadata. The response is
+    # saved before its download_id exists, so /normalize adds the id to it.
     normalized_table = report["normalized"]
     download_id = save_normalized_data(
         columns=normalized_table["columns"],
         rows=normalized_table["rows"],
         filename=file.filename,
+        analysis=response.model_dump_json(),
     )
-    report["download_id"] = download_id
+    response.data["download_id"] = download_id
 
-    return APIResponse.success(
-        message="Normalization proposal created.",
-        data=report,
-    )
+    return response
 
 
 def _elapsed_ms(start: float, end: float) -> int:
