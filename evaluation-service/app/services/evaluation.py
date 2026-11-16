@@ -20,6 +20,7 @@ from app.services.processing import build_processing
 # from app.services.schema_proposal_accuracy import calculate_schema_proposal_accuracy
 from app.services.success_criteria import evaluate_success_criteria
 from app.services.unmapped_sources import find_unmapped_sources
+from app.services.value_metrics import build_value_metrics
 from app.services.warnings import build_warnings
 
 
@@ -54,6 +55,7 @@ def run_evaluation(backend: BackendResponse, ground_truth: GroundTruthFile) -> E
         category_accuracy=calculate_category_accuracy(mappings, truth, categories),
         mapping_results=build_mapping_results(mappings, truth, categories),
         unmapped_sources=find_unmapped_sources(mappings, truth),
+        value_metrics=build_value_metrics(backend.data, ground_truth, truth),
         # schema_metrics=schema_metrics,
         warnings=build_warnings(mappings, truth),
         success_criteria=evaluate_success_criteria(mapping_metrics, mappings, truth),

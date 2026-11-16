@@ -48,7 +48,7 @@ def test_response_matches_contract():
     body = post_evaluate(client, make_payload()).json()
     assert body["model"] == "test-model"
     assert set(body) == {
-        "model", "domain_knowledge_used", "mapping_metrics", "category_accuracy", "mapping_results", "unmapped_sources", "warnings", "success_criteria", "processing", "timing",
+        "model", "domain_knowledge_used", "mapping_metrics", "category_accuracy", "mapping_results", "unmapped_sources", "value_metrics", "warnings", "success_criteria", "processing", "timing",
     }
     assert set(body["mapping_metrics"]) == {
         "mapping_accuracy", "coverage", "high_confidence_accuracy", "human_review_rate",
@@ -186,3 +186,26 @@ def test_domain_knowledge_flag_in_response():
     assert post_evaluate(client, payload).json()["domain_knowledge_used"] is True
     payload["data"]["domain"] = {"sent": False}
     assert post_evaluate(client, payload).json()["domain_knowledge_used"] is False
+
+VALUE_GT = (b"source,Employee_ID,Status\naccepted_names,employee_id,employment_status\ncategory,easy,easy\n"
+            b"format,integer,closed:Active|On Leave|Terminated\n")
+
+
+def test_value_metrics_in_response():
+    payload = {"data": {
+        "model": "m",
+        "mappings": [{"source": "Employee_ID", "target": "employee_id", "confidence": 0.98},
+                     {"source": "Status", "target": "employment_status", "confidence": 0.97}],
+        "normalized": {"columns": ["employee_id", "employment_status"],
+                       "rows": [{"employee_id": "1000", "employment_status": "Active"},
+                                {"employee_id": "EMP-1", "employment_status": "Working"}]},
+    }}
+    vm = post_evaluate(client, payload, VALUE_GT).json()["value_metrics"]
+    cols = {c["source"]: c for c in vm["per_column"]}
+    assert vm["rows_evaluated"] == 2 and vm["fully_conformant_rows"] == 0.5
+    assert cols["Employee_ID"]["error_types"] == {"not_integer": 1}
+    assert cols["Status"]["error_types"] == {"not_in_set": 1}
+
+
+def test_value_metrics_null_without_normalized_rows():
+    assert post_evaluate(client, make_payload()).json()["value_metrics"] is None

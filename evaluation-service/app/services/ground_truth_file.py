@@ -3,6 +3,7 @@ import io
 
 from app.models.evaluation import GroundTruthItem
 from app.models.ground_truth import GroundTruthFile
+from app.services.format_rules import parse_format_rule
 
 MAX_BYTES = 5 * 1024 * 1024
 META = ("source", "accepted_names", "category")
@@ -81,10 +82,26 @@ def parse_ground_truth_file(content: bytes) -> GroundTruthFile:
             difficulty_category=category,
         ))
 
+    start, format_row = 3, None
+    if len(table) > 3 and _label(table[3][1][0]) == "format":
+        format_row, start = table[3], 4
+
     rows = []
-    for n, row in table[3:]:
+    for n, row in table[start:]:
         if _label(row[0]) != "value":
             raise ValueError(f"row {n} must start with 'value'")
         rows.append(dict(zip(columns, cells(n, row))))
 
-    return GroundTruthFile(items=items, columns=columns, rows=rows)
+    formats: dict[str, str] = {}
+    if format_row is not None:
+        canonical = dict(zip(sources, columns))
+        for source, spec in zip(sources, (c.strip() for c in cells(*format_row))):
+            if not spec or spec.casefold() == "none":
+                continue
+            try:
+                parse_format_rule(spec, [r[canonical[source]] for r in rows])
+            except ValueError as e:
+                raise ValueError(f"column '{source}': {e}")
+            formats[source] = spec
+
+    return GroundTruthFile(items=items, columns=columns, rows=rows, formats=formats)

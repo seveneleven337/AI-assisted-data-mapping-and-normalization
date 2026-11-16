@@ -32,7 +32,7 @@ def test_offline_matches_online_exactly():
 def test_offline_response_has_the_full_contract():
     body = offline(upload_ground_truth(client), upload_backend_response(client, REAL)).json()
     assert set(body) == {"model", "domain_knowledge_used", "mapping_metrics", "category_accuracy",
-                         "mapping_results", "unmapped_sources", "warnings", "success_criteria", "processing", "timing"}
+                         "mapping_results", "unmapped_sources", "value_metrics", "warnings", "success_criteria", "processing", "timing"}
 
 
 def test_uploads_are_reusable():
