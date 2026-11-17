@@ -1,6 +1,16 @@
 from pydantic import BaseModel, Field
+from typing import Any
 
 # PARKED(schema): backend removed proposed_schema on purpose. Kept for possible future use.
+
+class BackendDomain(BaseModel):
+    sent: bool | None = None            # domain knowledge requested in the UI
+    name: str | None = None
+    has_knowledge: bool | None = None   # the backend had knowledge for that domain
+
+class BackendNormalized(BaseModel):
+    columns: list[str] = []
+    rows: list[dict[str, Any]] = []
 
 class BackendTime(BaseModel):
     preprocessing_ms: float | None = None
@@ -142,22 +152,58 @@ class SuccessCriteria(BaseModel):
     highest_tier: str | None      # strictest tier that is met, null if none
     tiers: list[TierResult]       # least to most strict
 
+class FormatExample(BaseModel):
+    row: int                       # 1-based data row
+    value: str
+    error: str
+
+class ColumnConformance(BaseModel):
+    source: str
+    format: str
+    difficulty_category: str | None = None
+    target: str | None = None      # the normalized column the AI mapped this source to
+    mapping_correct: bool | None = None
+    status: str                    # evaluated | not_mapped | column_missing | no_rows
+    conformance: float | None = None
+    conforming: int = 0
+    total: int = 0
+    error_types: dict[str, int] = {}
+    examples: list[FormatExample] = []   # first 5 failures
+
+class ValueMetrics(BaseModel):
+    rows_evaluated: int
+    rows_expected: int | None
+    columns_evaluated: int
+    columns_unprofiled: list[str]        # ground truth columns with no format rule
+    extra_columns: list[str]             # normalized columns not linked to the ground truth
+    mean_column_conformance: float | None
+    weakest_column_conformance: float | None
+    fully_conformant_rows: float | None
+    fully_conformant_row_count: int
+    per_column: list[ColumnConformance]
+    notes: list[EvaluationWarning]
+
 class EvaluationResponse(BaseModel):
     model: str
+    domain_knowledge_used: bool | None
     mapping_metrics: MappingMetrics
     category_accuracy: dict[str, CategoryAccuracy]
     mapping_results: list[MappingResult]
     unmapped_sources: list[str]
+    value_metrics: ValueMetrics | None
     # PARKED(schema): schema_metrics: SchemaMetrics | None
     warnings: list[EvaluationWarning]
     success_criteria: SuccessCriteria
+    value_success_criteria: SuccessCriteria | None
     processing: ProcessingMetrics | None
     timing: EvaluationTiming
 
 class BackendData(BaseModel):
     model: str
+    domain: BackendDomain | None = None
     mappings: list[Mapping]
     # PARKED(schema): proposed_schema: ProposedSchema | None = None
+    normalized: BackendNormalized | None = None
     time: BackendTime | None = None
     tokens: BackendTokens | None = None
     summary: BackendSummary | None = None

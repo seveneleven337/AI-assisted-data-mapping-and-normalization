@@ -20,12 +20,13 @@ def _summary(stored: StoredGroundTruth) -> GroundTruthSummary:
         categories=dict(Counter(i.difficulty_category for i in d.items)),
         value_rows=len(d.rows),
         has_values=bool(d.rows),
+        formats=d.formats,
     )
 
 
 @router.post("", status_code=201, response_model=GroundTruthSummary)
 async def upload_ground_truth(
-    file: UploadFile = File(..., description="Ground truth CSV: source / accepted_names / category rows, then value rows"),
+    file: UploadFile = File(..., description="Ground truth CSV: source / accepted_names / category / format rows, then value rows"),
 ) -> GroundTruthSummary:
     content = await file.read(MAX_BYTES + 1)   # never read more than the limit plus one byte
     try:

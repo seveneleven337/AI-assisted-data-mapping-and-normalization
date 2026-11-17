@@ -9,6 +9,7 @@ from app.models.ground_truth import GroundTruthFile
 from app.services.category_accuracy import calculate_category_accuracy
 from app.services.common import build_categories, build_truth
 from app.services.coverage import calculate_coverage
+from app.services.domain import domain_knowledge_used
 from app.services.high_confidence_accuracy import calculate_high_confidence_accuracy
 from app.services.human_review import calculate_review_rate
 from app.services.mapping_accuracy import calculate_mapping_accuracy
@@ -19,6 +20,8 @@ from app.services.processing import build_processing
 # from app.services.schema_proposal_accuracy import calculate_schema_proposal_accuracy
 from app.services.success_criteria import evaluate_success_criteria
 from app.services.unmapped_sources import find_unmapped_sources
+from app.services.value_metrics import build_value_metrics
+from app.services.value_success_criteria import evaluate_value_success_criteria
 from app.services.warnings import build_warnings
 
 
@@ -46,12 +49,17 @@ def run_evaluation(backend: BackendResponse, ground_truth: GroundTruthFile) -> E
         human_review_rate=calculate_review_rate(mappings),
     )
 
+    value_metrics = build_value_metrics(backend.data, ground_truth, truth)
+
     response = EvaluationResponse(
         model=backend.data.model,
+        domain_knowledge_used=domain_knowledge_used(backend.data.domain),
         mapping_metrics=mapping_metrics,
         category_accuracy=calculate_category_accuracy(mappings, truth, categories),
         mapping_results=build_mapping_results(mappings, truth, categories),
         unmapped_sources=find_unmapped_sources(mappings, truth),
+        value_metrics=value_metrics,
+        value_success_criteria=evaluate_value_success_criteria(value_metrics),
         # schema_metrics=schema_metrics,
         warnings=build_warnings(mappings, truth),
         success_criteria=evaluate_success_criteria(mapping_metrics, mappings, truth),

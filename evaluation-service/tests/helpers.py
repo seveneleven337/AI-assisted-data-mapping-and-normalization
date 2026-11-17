@@ -1,12 +1,17 @@
 # PARKED(schema): backend removed proposed_schema on purpose. Kept for possible future use.
 
+import io
 import json
+import zipfile
+from xml.sax.saxutils import escape
 from app.models.evaluation import Mapping
 # from app.models.evaluation import ProposedField, ProposedSchema
 from app.services.ground_truth_store import store
 
 # --- Fixture paths ---
 from pathlib import Path
+
+NS = "urn:data-normalization-engine:analysis"
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
 GT_FILE = FIXTURES / "ground_truth_file_hr_001.csv"
@@ -56,3 +61,16 @@ def upload_backend_response(client, payload) -> str:
     r = client.post("/backend-responses", files={"file": ("response.json", body, "application/json")})
     assert r.status_code == 201, r.text
     return r.json()["response_id"]
+
+
+def make_xlsx(payload, part="customXml/item1.xml", namespace=NS, extra_parts=None) -> bytes:
+    """A minimal .xlsx-like ZIP with the JSON embedded as the text of a customXml part."""
+    text = payload if isinstance(payload, str) else json.dumps(payload)
+    xml = f'<analysis xmlns="{namespace}">{escape(text)}</analysis>'
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("[Content_Types].xml", "<Types/>")
+        z.writestr(part, xml)
+        for name, data in (extra_parts or {}).items():
+            z.writestr(name, data)
+    return buf.getvalue()

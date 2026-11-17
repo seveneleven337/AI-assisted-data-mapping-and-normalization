@@ -4,7 +4,7 @@ from fastapi.testclient import TestClient
 
 from app.main import app
 from tests.helpers import (
-    REAL_RESPONSE_FILE, post_evaluate, upload_backend_response, upload_ground_truth,
+    REAL_RESPONSE_FILE, post_evaluate, upload_backend_response, upload_ground_truth, make_xlsx
 )
 
 client = TestClient(app)
@@ -31,8 +31,8 @@ def test_offline_matches_online_exactly():
 
 def test_offline_response_has_the_full_contract():
     body = offline(upload_ground_truth(client), upload_backend_response(client, REAL)).json()
-    assert set(body) == {"model", "mapping_metrics", "category_accuracy",
-                         "mapping_results", "unmapped_sources", "warnings", "success_criteria", "processing", "timing"}
+    assert set(body) == {"model", "domain_knowledge_used", "mapping_metrics", "category_accuracy",
+                         "mapping_results", "unmapped_sources", "value_metrics", "warnings", "success_criteria", "value_success_criteria", "processing", "timing"}
 
 
 def test_uploads_are_reusable():
@@ -77,3 +77,11 @@ def test_offline_warns_on_mismatched_files():
     rid = upload_backend_response(client, REAL)
     body = offline(gt_id, rid).json()
     assert [w["code"] for w in body["warnings"]] == ["no_matching_sources"]
+
+
+def test_xlsx_upload_matches_plain_json_offline():
+    gt_id = upload_ground_truth(client)
+    plain = offline(gt_id, upload_backend_response(client, REAL))
+    xlsx = offline(gt_id, upload_backend_response(client, make_xlsx(REAL)))
+    assert xlsx.status_code == 200
+    assert without_timing(xlsx.json()) == without_timing(plain.json())

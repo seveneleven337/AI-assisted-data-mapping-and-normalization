@@ -26,7 +26,7 @@ def test_upload_returns_summary():
     assert r.status_code == 201
     body = r.json()
     assert set(body) == {"ground_truth_id", "expires_at", "columns", "sources",
-                         "categories", "value_rows", "has_values"}
+                         "categories", "value_rows", "has_values", "formats"}
     assert body["value_rows"] == 100 and body["has_values"] is True
     assert body["categories"] == {"easy": 4, "synonym": 3}
     assert body["sources"][2] == "Role" and body["columns"][2] == "job_title"

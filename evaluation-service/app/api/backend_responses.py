@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 from fastapi import APIRouter, File, HTTPException, Response, UploadFile
 
 from app.models.backend_upload import BackendResponseSummary
-from app.services.backend_response_file import MAX_BYTES, parse_backend_response
+from app.services.backend_response_file import MAX_XLSX_BYTES, parse_backend_response
 from app.services.response_store import StoredBackendResponse, response_store
 
 router = APIRouter(prefix="/backend-responses", tags=["Backend responses"])
@@ -25,9 +25,9 @@ def _summary(stored: StoredBackendResponse) -> BackendResponseSummary:
 
 @router.post("", status_code=201, response_model=BackendResponseSummary)
 async def upload_backend_response(
-    file: UploadFile = File(..., description="The normalization response JSON downloaded from the backend"),
+    file: UploadFile = File(..., description="Backend response: the downloaded .json, or the .xlsx with embedded JSON"),
 ) -> BackendResponseSummary:
-    content = await file.read(MAX_BYTES + 1)   # never read more than the limit plus one byte
+    content = await file.read(MAX_XLSX_BYTES + 1)   # never read more than the limit plus one byte
     try:
         parsed = parse_backend_response(content)
     except ValueError as e:
