@@ -23,20 +23,14 @@ def _sample_sizes(mappings: list[Mapping], truth: dict) -> dict[str, int]:
     }
 
 
-def evaluate_success_criteria(
-    metrics: MappingMetrics,
-    mappings: list[Mapping],
-    truth: dict,
-    tiers: list[dict] = SUCCESS_TIERS,
-) -> SuccessCriteria:
-    sizes = _sample_sizes(mappings, truth)
+def evaluate_tiers(values: dict, sizes: dict, tiers: list[dict]) -> SuccessCriteria:
     results: list[TierResult] = []
     highest = None
 
     for tier in tiers:
         criteria = []
         for metric, (operator, threshold) in tier["criteria"].items():
-            actual = getattr(metrics, metric)
+            actual = values.get(metric)
             if actual is None:
                 status = "not_evaluated"
             else:
@@ -61,3 +55,13 @@ def evaluate_success_criteria(
         ))
 
     return SuccessCriteria(highest_tier=highest, tiers=results)
+
+
+def evaluate_success_criteria(
+    metrics: MappingMetrics,
+    mappings: list[Mapping],
+    truth: dict,
+    tiers: list[dict] = SUCCESS_TIERS,
+) -> SuccessCriteria:
+    values = {name: getattr(metrics, name) for name in MappingMetrics.model_fields}
+    return evaluate_tiers(values, _sample_sizes(mappings, truth), tiers)

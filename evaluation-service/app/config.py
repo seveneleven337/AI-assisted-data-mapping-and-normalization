@@ -33,3 +33,36 @@ SUCCESS_TIERS = [
         },
     },
 ]
+
+VALUE_SUCCESS_TIERS = [
+    {
+        "name": "minimum",
+        "description": "Normalization removes much of the formatting noise, but significant manual cleanup remains.",
+        "criteria": {
+            "mean_column_conformance": (">=", 0.80),
+            "fully_conformant_rows": (">=", 0.60),
+            "weakest_column_conformance": (">=", 0.50),
+            "profiled_column_coverage": (">=", 0.80),
+        },
+    },
+    {
+        "name": "target",
+        "description": "Most columns follow the expected format and most rows are usable without cleanup.",
+        "criteria": {
+            "mean_column_conformance": (">=", 0.90),
+            "fully_conformant_rows": (">=", 0.75),
+            "weakest_column_conformance": (">=", 0.70),
+            "profiled_column_coverage": (">=", 0.90),
+        },
+    },
+    {
+        "name": "excellent",
+        "description": "Output follows the expected formats almost everywhere.",
+        "criteria": {
+            "mean_column_conformance": (">=", 0.95),
+            "fully_conformant_rows": (">=", 0.90),
+            "weakest_column_conformance": (">=", 0.85),
+            "profiled_column_coverage": (">=", 1.0),
+        },
+    },
+]

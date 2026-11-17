@@ -55,6 +55,7 @@ def test_mixed_errors():
     assert r.mean_column_conformance == pytest.approx(5 / 9)
     assert (r.fully_conformant_rows, r.fully_conformant_row_count) == (pytest.approx(1 / 3), 1)
     assert (col(r, "ID").examples[0].row, col(r, "ID").examples[0].value) == (1, "EMP-1000")
+    assert r.weakest_column_conformance == pytest.approx(1 / 3)      # State
 
 
 def test_wrong_mapping_is_flagged_but_still_checked():

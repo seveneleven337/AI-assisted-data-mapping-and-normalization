@@ -48,7 +48,7 @@ def test_response_matches_contract():
     body = post_evaluate(client, make_payload()).json()
     assert body["model"] == "test-model"
     assert set(body) == {
-        "model", "domain_knowledge_used", "mapping_metrics", "category_accuracy", "mapping_results", "unmapped_sources", "value_metrics", "warnings", "success_criteria", "processing", "timing",
+        "model", "domain_knowledge_used", "mapping_metrics", "category_accuracy", "mapping_results", "unmapped_sources", "value_metrics", "warnings", "success_criteria", "value_success_criteria", "processing", "timing",
     }
     assert set(body["mapping_metrics"]) == {
         "mapping_accuracy", "coverage", "high_confidence_accuracy", "human_review_rate",
@@ -205,7 +205,11 @@ def test_value_metrics_in_response():
     assert vm["rows_evaluated"] == 2 and vm["fully_conformant_rows"] == 0.5
     assert cols["Employee_ID"]["error_types"] == {"not_integer": 1}
     assert cols["Status"]["error_types"] == {"not_in_set": 1}
+    sc = post_evaluate(client, payload, VALUE_GT).json()["value_success_criteria"]
+    assert sc["highest_tier"] is None            # rows 50%, weakest column 50%: below most thresholds
+    assert [t["name"] for t in sc["tiers"]] == ["minimum", "target", "excellent"]
 
 
 def test_value_metrics_null_without_normalized_rows():
     assert post_evaluate(client, make_payload()).json()["value_metrics"] is None
+    assert post_evaluate(client, make_payload()).json()["value_success_criteria"] is None

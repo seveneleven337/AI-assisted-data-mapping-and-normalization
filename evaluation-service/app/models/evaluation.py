@@ -177,6 +177,7 @@ class ValueMetrics(BaseModel):
     columns_unprofiled: list[str]        # ground truth columns with no format rule
     extra_columns: list[str]             # normalized columns not linked to the ground truth
     mean_column_conformance: float | None
+    weakest_column_conformance: float | None
     fully_conformant_rows: float | None
     fully_conformant_row_count: int
     per_column: list[ColumnConformance]
@@ -193,6 +194,7 @@ class EvaluationResponse(BaseModel):
     # PARKED(schema): schema_metrics: SchemaMetrics | None
     warnings: list[EvaluationWarning]
     success_criteria: SuccessCriteria
+    value_success_criteria: SuccessCriteria | None
     processing: ProcessingMetrics | None
     timing: EvaluationTiming
 

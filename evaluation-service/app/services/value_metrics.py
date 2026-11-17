@@ -88,6 +88,7 @@ def build_value_metrics(data: BackendData, ground_truth: GroundTruthFile, truth:
         columns_unprofiled=unprofiled,
         extra_columns=[c for c in column_list if c not in linked],
         mean_column_conformance=sum(c.conformance for c in evaluated) / len(evaluated) if evaluated else None,
+        weakest_column_conformance=min((c.conformance for c in evaluated), default=None),
         fully_conformant_rows=sum(row_ok) / len(rows) if evaluated and rows else None,
         fully_conformant_row_count=sum(row_ok) if evaluated else 0,
         per_column=results,
