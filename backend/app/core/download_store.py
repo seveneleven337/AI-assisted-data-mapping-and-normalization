@@ -1,5 +1,5 @@
 
-"""Temporary in-memory storage for normalized CSV downloads."""
+"""Temporary in-memory storage for normalized table downloads."""
 
 from dataclasses import dataclass
 from threading import Lock
@@ -16,6 +16,9 @@ class StoredDownload:
     rows: list[dict[str, str | None]]
     filename: str | None
     expires_at: float
+    # The /analyze response as JSON, for the download's metadata. It is saved
+    # before the download_id exists, so it does not contain one.
+    analysis: str | None = None
 
 
 _downloads: dict[str, StoredDownload] = {}
@@ -37,6 +40,7 @@ def save_normalized_data(
     columns: list[str],
     rows: list[dict[str, str | None]],
     filename: str | None,
+    analysis: str | None = None,
 ) -> str:
     """Save a normalized table and return its download identifier."""
     now = monotonic()
@@ -47,6 +51,7 @@ def save_normalized_data(
         rows=[dict(row) for row in rows],
         filename=filename,
         expires_at=now + DOWNLOAD_TTL_SECONDS,
+        analysis=analysis,
     )
 
     with _lock:

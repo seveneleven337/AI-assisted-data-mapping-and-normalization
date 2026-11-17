@@ -34,6 +34,11 @@ from app.preprocessing.representation.builder import (
 class PreparedInput:
     table: CSVTable
     prompt: str
+    # The domain as used in the prompt, or None when none was sent.
+    domain: str | None = None
+    # Whether the domain has built-in knowledge, so its dictionary was added
+    # to the prompt.
+    has_domain_knowledge: bool = False
 
 
 async def read_table(file: UploadFile) -> CSVTable:
@@ -114,4 +119,6 @@ async def prepare_input(
     return PreparedInput(
         table=table,
         prompt=prompt_builder.build(ai_representation),
+        domain=normalized_domain,
+        has_domain_knowledge=domain_knowledge is not None,
     )

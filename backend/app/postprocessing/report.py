@@ -10,7 +10,7 @@ warnings and the normalized table are added. Fields that no column maps to are
 reported as warnings.
 
 The normalized table holds every row, with the values already normalized by
-the backend (see normalizer.py). /normalize turns it into a CSV download.
+the backend (see normalizer.py). /normalize turns it into an Excel download.
 """
 
 from typing import Any
@@ -69,23 +69,32 @@ def build_report(
         for mapping in mappings
     )
 
+    columns_mapped = sum(
+        column in mapped_sources
+        for column in table.columns
+    )
+
     return {
         "mappings": mappings,
+        # Each name says what it counts, and "by_gemini" marks what comes
+        # from Gemini's proposal.
         "summary": {
             "rows": len(normalized.rows),
-            "schema_fields": len(proposal.normalized_schema),
-            "source_columns": len(table.columns),
-            "mapped_columns": sum(
-                column in mapped_sources
-                for column in table.columns
+            "rows_changed": normalized.rows_changed,
+            "rows_with_unconverted_values": (
+                normalized.rows_with_unconverted_values
             ),
-            "high_confidence": len(mappings) - review_required,
-            "review_required": review_required,
+            "columns_in_file": len(table.columns),
+            "columns_mapped_by_gemini": columns_mapped,
+            "columns_not_mapped": len(table.columns) - columns_mapped,
+            "fields_proposed_by_gemini": len(proposal.normalized_schema),
+            "mappings_high_confidence": len(mappings) - review_required,
+            "mappings_to_review": review_required,
             "review_threshold": settings.REVIEW_THRESHOLD,
             "warnings": len(warnings),
         },
         "warnings": warnings,
-        # Sent unchanged to /normalize to download it as CSV.
+        # Saved unchanged so /normalize can download it as an Excel file.
         "normalized": {
             "columns": normalized.columns,
             "rows": normalized.rows,

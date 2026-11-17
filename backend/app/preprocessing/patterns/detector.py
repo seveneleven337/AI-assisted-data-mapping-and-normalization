@@ -1,7 +1,7 @@
 import re
-from datetime import datetime
 
 from app.preprocessing.csv.models import CSVTable
+from app.preprocessing.patterns.dates import parse_date
 from app.preprocessing.patterns.models import ColumnPatterns, PatternMatch
 
 
@@ -55,20 +55,6 @@ class PatternDetector:
     # and single-letter codes such as M/F.
     BOOLEAN_VALUES = frozenset(
         {"true", "false", "yes", "no", "y", "n"}
-    )
-
-    DATE_FORMATS = (
-        "%Y-%m-%d",
-        "%d/%m/%Y",
-        "%m/%d/%Y",
-        "%Y/%m/%d",
-    )
-
-    DATETIME_FORMATS = (
-        "%Y-%m-%d %H:%M:%S",
-        "%Y-%m-%dT%H:%M:%S",
-        "%Y-%m-%d %H:%M",
-        "%Y-%m-%dT%H:%M",
     )
 
     def detect(self, table: CSVTable) -> list[ColumnPatterns]:
@@ -153,7 +139,8 @@ class PatternDetector:
 
     @classmethod
     def _is_phone(cls, value: str) -> bool:
-        if cls._is_date(value) or cls._is_datetime(value):
+        # Dates such as 27.05.2024 have enough digits to look like phones.
+        if parse_date(value) is not None:
             return False
 
         digits = sum(character.isdigit() for character in value)
@@ -175,30 +162,14 @@ class PatternDetector:
     def _is_boolean(cls, value: str) -> bool:
         return value.lower() in cls.BOOLEAN_VALUES
 
-    @classmethod
-    def _is_date(cls, value: str) -> bool:
-        return cls._matches_datetime_format(
-            value,
-            cls.DATE_FORMATS,
-        )
-
-    @classmethod
-    def _is_datetime(cls, value: str) -> bool:
-        return cls._matches_datetime_format(
-            value,
-            cls.DATETIME_FORMATS,
-        )
+    # Dates are read like the normalizer reads them (dates.py), so a column
+    # detected as dates is one the normalizer can convert.
+    @staticmethod
+    def _is_date(value: str) -> bool:
+        parsed = parse_date(value)
+        return parsed is not None and parsed.time_of_day is None
 
     @staticmethod
-    def _matches_datetime_format(
-        value: str,
-        formats: tuple[str, ...],
-    ) -> bool:
-        for date_format in formats:
-            try:
-                datetime.strptime(value, date_format)
-                return True
-            except ValueError:
-                continue
-
-        return False
+    def _is_datetime(value: str) -> bool:
+        parsed = parse_date(value)
+        return parsed is not None and parsed.time_of_day is not None
