@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'welcome.dart';
 import 'normalize_screen.dart';
+import 'evaluation_upload_screen.dart';
 
 void main() => runApp(const MyApp());
 
@@ -21,7 +22,12 @@ class MyApp extends StatelessWidget {
         void openNormalization() => Navigator.of(
           context,
         ).push(MaterialPageRoute(builder: (_) => const NormalizeScreen()));
-        return WelcomeScreen(onNormalize: openNormalization);
+        return WelcomeScreen(
+          onNormalize: openNormalization,
+          onEvaluate: () => Navigator.of(context).push(
+            MaterialPageRoute(builder: (_) => const EvaluationUploadScreen()),
+          ),
+        );
       },
     ),
   );

@@ -1,3 +1,5 @@
+import 'app_navigation.dart';
+import 'normalization_run_metrics.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'upload_limit_note.dart';
@@ -178,6 +180,7 @@ class ReviewScreen extends StatefulWidget {
     required this.fileName,
     required this.fileSize,
     this.fields = const [],
+    this.runData = const {},
     this.navigationOnly = false,
     this.sampleData = false,
     this.warnings = const [],
@@ -206,6 +209,7 @@ class ReviewScreen extends StatefulWidget {
       fileName: fileName,
       fileSize: fileSize,
       fields: proposal.fields,
+      runData: Map<String, dynamic>.from(response['data'] as Map),
       sampleData: sampleData,
       warnings: proposal.warnings,
       previewNote: proposal.previewNote,
@@ -218,6 +222,7 @@ class ReviewScreen extends StatefulWidget {
   }
 
   final String fileName;
+  final Map<String, dynamic> runData;
   final int? fileSize; // Null when no source-file metadata was provided.
   final List<ReviewField> fields;
   final bool sampleData;
@@ -241,6 +246,18 @@ class ReviewScreen extends StatefulWidget {
 
 class _ReviewScreenState extends State<ReviewScreen> {
   int _selectedIndex = 0;
+  String _query = '';
+  bool _reviewOnly = false;
+  final _search = TextEditingController();
+  List<int> get _visible => [
+    for (var i = 0; i < widget.fields.length; i++)
+      if ((!_reviewOnly || widget.fields[i].reviewRequired) &&
+          ('${widget.fields[i].sourceField} ${widget.fields[i].proposedField} ${widget.fields[i].dataType}')
+              .toLowerCase()
+              .contains(_query.trim().toLowerCase()))
+        i,
+  ];
+
   final _fieldsScroll = ScrollController();
   final _detailsScroll = ScrollController();
 
@@ -255,6 +272,9 @@ class _ReviewScreenState extends State<ReviewScreen> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.fields != widget.fields ||
         oldWidget.fileName != widget.fileName) {
+      _query = '';
+      _reviewOnly = false;
+      _search.clear();
       _selectInitialField();
     }
   }
@@ -271,6 +291,7 @@ class _ReviewScreenState extends State<ReviewScreen> {
 
   @override
   void dispose() {
+    _search.dispose();
     _fieldsScroll.dispose();
     _detailsScroll.dispose();
     super.dispose();
@@ -293,99 +314,226 @@ class _ReviewScreenState extends State<ReviewScreen> {
     return '$bytes bytes';
   }
 
-  Widget _buildContent(bool smallScreen) => LayoutBuilder(
-    builder: (context, constraints) {
-      final compact = constraints.maxHeight < 700;
-      // Keep actions visible on laptops. Narrow windows and larger text can scroll.
-      final fitWindow =
-          constraints.maxWidth >= 760 &&
-          constraints.maxHeight >= 460 &&
-          MediaQuery.textScalerOf(context).scale(14) <= 16;
-      final padding = EdgeInsets.symmetric(
-        horizontal: smallScreen ? 16 : 24,
-        vertical: compact ? 8 : 24,
-      );
-      final intro = Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          _buildProgress(),
-          SizedBox(height: compact ? 6 : 16),
-          LayoutBuilder(
-            builder: (context, titleConstraints) {
-              final title = Text(
-                'Review mapping suggestions',
-                style: _textStyle(
-                  smallScreen ? 26 : 28,
-                  weight: FontWeight.w700,
-                ),
-              );
-              final restart = TextButton(
-                onPressed: widget.onStartNewRun,
-                style: TextButton.styleFrom(
-                  foregroundColor: darkTeal,
-                  textStyle: _textStyle(12, weight: FontWeight.w600),
-                ),
-                child: const Text('Start a new run'),
-              );
-              if (titleConstraints.maxWidth < 680 ||
-                  MediaQuery.textScalerOf(context).scale(14) > 18) {
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+  Widget _buildContent(bool smallScreen) => ColoredBox(
+    color: backgroundColor,
+    child: Column(
+      children: [
+        Expanded(
+          child: SingleChildScrollView(
+            padding: EdgeInsets.all(smallScreen ? 16 : 24),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _buildProgress(),
+                const SizedBox(height: 18),
+                Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: 12,
+                  runSpacing: 8,
                   children: [
-                    title,
-                    Align(alignment: Alignment.centerRight, child: restart),
-                  ],
-                );
-              }
-              return Row(
-                children: [
-                  Expanded(child: title),
-                  const SizedBox(width: 12),
-                  restart,
-                ],
-              );
-            },
-          ),
-          SizedBox(height: compact ? 4 : 8),
-          Text(
-            widget.sampleData
-                ? 'Sample response only. These suggestions are not based on your uploaded file.'
-                : widget.navigationOnly
-                ? 'No analysis has run. Results will appear here after the backend is connected.'
-                : 'Check the proposed fields and AI explanations before using your data.',
-            style: _textStyle(14, color: mutedColor),
-          ),
-          SizedBox(height: compact ? 8 : 20),
-        ],
-      );
-      final actions = Padding(
-        padding: EdgeInsets.only(top: compact ? 8 : 16),
-        child: _buildActions(),
-      );
-      return ColoredBox(
-        color: backgroundColor,
-        child: fitWindow
-            ? Padding(
-                padding: padding,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    intro,
-                    Expanded(child: _buildResultsCard(compact, true)),
-                    actions,
+                    Wrap(
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      spacing: 14,
+                      runSpacing: 8,
+                      children: [
+                        Text(
+                          'Normalization results',
+                          style: _textStyle(
+                            smallScreen ? 25 : 28,
+                            weight: FontWeight.w700,
+                          ),
+                        ),
+                        _badge(
+                          widget.sampleData
+                              ? 'Sample response'
+                              : widget.fields.isEmpty
+                              ? 'No results'
+                              : 'Ready to review',
+                          color: darkTeal,
+                          background: tintColor,
+                        ),
+                      ],
+                    ),
+                    TextButton(
+                      onPressed: widget.onStartNewRun,
+                      child: const Text('Start a new run'),
+                    ),
                   ],
                 ),
-              )
-            : SingleChildScrollView(
-                padding: padding,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [intro, _buildResultsCard(compact, false), actions],
+                const SizedBox(height: 6),
+                Text(
+                  '${widget.fileName} · ${_formatFileSize()} · ${widget.fields.length} suggested mappings',
+                  style: _textStyle(13, color: mutedColor),
+                ),
+                if (widget.sampleData)
+                  Text(
+                    'Sample response only. These suggestions are not based on your uploaded file.',
+                    style: _textStyle(12, color: warningColor),
+                  ),
+                if (widget.navigationOnly)
+                  Text(
+                    'No analysis has run. Results will appear here after the backend is connected.',
+                    style: _textStyle(12, color: mutedColor),
+                  ),
+                const SizedBox(height: 18),
+                _summaryCards(),
+                const SizedBox(height: 18),
+                _buildResultsCard(true, false),
+              ],
+            ),
+          ),
+        ),
+        Container(
+          padding: EdgeInsets.symmetric(
+            horizontal: smallScreen ? 16 : 24,
+            vertical: 12,
+          ),
+          decoration: const BoxDecoration(
+            color: Colors.white,
+            border: Border(top: BorderSide(color: borderColor)),
+          ),
+          child: _buildActions(),
+        ),
+      ],
+    ),
+  );
+
+  String _duration(dynamic value) {
+    if (value is! num || !value.isFinite || value < 0) return 'Unavailable';
+    if (value == 0) return '0 ms';
+    if (value < 1) return '<1 ms';
+    return value < 1000
+        ? '${value.toStringAsFixed(value == value.roundToDouble() ? 0 : 1)} ms'
+        : '${((value / 10).round() / 100).toStringAsFixed(2)} s';
+  }
+
+  String _tokens(dynamic value) => value is num && value.isFinite && value >= 0
+      ? value
+            .toStringAsFixed(0)
+            .replaceAllMapped(RegExp(r'(\d)(?=(\d{3})+$)'), (m) => '${m[1]},')
+      : 'Unavailable';
+  void _showPerformance() => showDialog<void>(
+    context: context,
+    builder: (context) => AlertDialog(
+      title: const Text('Run performance'),
+      content: SizedBox(
+        width: 620,
+        child: SingleChildScrollView(
+          child: NormalizationRunMetrics(
+            data: widget.runData,
+            initiallyExpanded: true,
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Close'),
+        ),
+      ],
+    ),
+  );
+  Widget _summaryCards() {
+    final time = widget.runData['time'] is Map
+        ? widget.runData['time'] as Map
+        : const {};
+    final tokens = widget.runData['tokens'] is Map
+        ? widget.runData['tokens'] as Map
+        : const {};
+    final stages = [
+      time['preprocessing_ms'],
+      time['gemini_ms'],
+      time['postprocessing_ms'],
+    ];
+    final total = stages.every((v) => v is num && v.isFinite && v >= 0)
+        ? stages.fold<num>(0, (a, b) => a + (b as num))
+        : null;
+    final cards = <(String, String, IconData)>[
+      ('Fields mapped', '${widget.fields.length}', Icons.layers_outlined),
+      (
+        'Needs review',
+        '${widget.fields.where((f) => f.reviewRequired).length}',
+        Icons.warning_amber_rounded,
+      ),
+      ('Processing time', _duration(total), Icons.schedule),
+      ('Tokens used', _tokens(tokens['total']), Icons.toll_outlined),
+    ];
+    return LayoutBuilder(
+      builder: (context, c) {
+        final columns = c.maxWidth >= 850
+            ? 4
+            : c.maxWidth >= 340
+            ? 2
+            : 1;
+        return Wrap(
+          spacing: 12,
+          runSpacing: 12,
+          children: [
+            for (var i = 0; i < cards.length; i++)
+              SizedBox(
+                width: (c.maxWidth - (columns - 1) * 12) / columns,
+                child: Container(
+                  constraints: const BoxConstraints(minHeight: 132),
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    border: Border.all(color: borderColor),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Icon(
+                            cards[i].$3,
+                            size: 20,
+                            color: i == 1 ? warningColor : teal,
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              cards[i].$1,
+                              style: _textStyle(12, weight: FontWeight.w600),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                      Text(
+                        cards[i].$2,
+                        style: _textStyle(
+                          cards[i].$2 == 'Unavailable' ? 19 : 27,
+                          weight: FontWeight.w700,
+                        ),
+                      ),
+                      if (i == 2)
+                        Text(
+                          'AI: ${_duration(time['gemini_ms'])}',
+                          style: _textStyle(11, color: mutedColor),
+                        ),
+                      if (i == 3)
+                        InkWell(
+                          key: const ValueKey('run-performance'),
+                          onTap: _showPerformance,
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 5),
+                            child: Text(
+                              'View breakdown',
+                              style: _textStyle(12, color: darkTeal),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
                 ),
               ),
-      );
-    },
-  );
+          ],
+        );
+      },
+    );
+  }
 
   Widget _buildResultsCard(bool compact, bool bounded) {
     final browser = widget.fields.isEmpty
@@ -443,130 +591,66 @@ class _ReviewScreenState extends State<ReviewScreen> {
     );
   }
 
-  Widget _buildFileSummary(bool compact) {
-    final reviewCount = widget.fields
-        .where((field) => field.reviewRequired)
-        .length;
-    final badges = Wrap(
-      spacing: 8,
-      runSpacing: 6,
+  Widget _buildFileSummary(bool compact) => Padding(
+    padding: const EdgeInsets.fromLTRB(18, 16, 18, 12),
+    child: Wrap(
+      crossAxisAlignment: WrapCrossAlignment.center,
+      spacing: 12,
       children: [
-        _badge(
-          widget.sampleData
-              ? 'Sample response'
-              : widget.fields.isEmpty
-              ? 'No results'
-              : '${widget.fields.length} mapping suggestions',
-          color: widget.sampleData || widget.fields.isEmpty
-              ? mutedColor
-              : const Color(0xFF25634E),
-          background: widget.sampleData || widget.fields.isEmpty
-              ? backgroundColor
-              : const Color(0xFFEDF7F2),
+        Text(
+          'Suggested mappings',
+          style: _textStyle(17, weight: FontWeight.w600),
+        ),
+        Text(
+          '${widget.fields.length} fields',
+          style: _textStyle(12, color: mutedColor),
         ),
         if (widget.warnings.isNotEmpty)
           TextButton(
             onPressed: _showWarnings,
             child: Text('${widget.warnings.length} warnings'),
           ),
-        if (reviewCount > 0)
-          _badge(
-            '$reviewCount review required',
-            color: warningColor,
-            background: const Color(0xFFFFF7E8),
-          ),
       ],
-    );
-    final file = Row(
-      children: [
-        Container(
-          width: 40,
-          height: 40,
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-            color: tintColor,
-            borderRadius: BorderRadius.circular(10),
-          ),
-          child: SvgPicture.asset(
-            'assets/icons/file_spreadsheet.svg',
-            width: 20,
-            height: 20,
-          ),
-        ),
-        const SizedBox(width: 12),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Tooltip(
-                message: widget.fileName,
-                child: Text(
-                  widget.fileName,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: _textStyle(13, weight: FontWeight.w600),
-                ),
-              ),
-              const SizedBox(height: 2),
-              Text(_formatFileSize(), style: _textStyle(11, color: mutedColor)),
-            ],
-          ),
-        ),
-      ],
-    );
-    return Container(
-      color: const Color(0xFFFBFDFD),
-      padding: EdgeInsets.symmetric(
-        horizontal: compact ? 16 : 24,
-        vertical: compact ? 8 : 12,
-      ),
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          if (constraints.maxWidth < 600 ||
-              MediaQuery.textScalerOf(context).scale(14) > 18) {
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [file, const SizedBox(height: 8), badges],
-            );
-          }
-          return Row(
-            children: [
-              Expanded(child: file),
-              const SizedBox(width: 12),
-              badges,
-            ],
-          );
-        },
-      ),
-    );
-  }
+    ),
+  );
 
   Widget _buildFieldBrowser(bool compact, bool bounded) {
-    final selected = widget
-        .fields[_selectedIndex < widget.fields.length ? _selectedIndex : 0];
+    final indexes = _visible;
+    final selected = indexes.isEmpty
+        ? null
+        : widget.fields[indexes.contains(_selectedIndex)
+              ? _selectedIndex
+              : indexes.first];
+    final details = selected == null
+        ? Padding(
+            padding: const EdgeInsets.all(20),
+            child: Text(
+              'No mappings match your search and filter.',
+              style: _textStyle(13, color: mutedColor),
+            ),
+          )
+        : _buildFieldDetails(selected, true, false);
     return Padding(
-      padding: EdgeInsets.all(compact ? 12 : 20),
+      padding: const EdgeInsets.all(16),
       child: LayoutBuilder(
-        builder: (context, constraints) {
-          if (!bounded) {
+        builder: (context, c) {
+          if (c.maxWidth < 820 ||
+              MediaQuery.textScalerOf(context).scale(14) > 20) {
             return Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                _buildFieldList(compact, false),
+                _buildFieldList(true, false),
                 const SizedBox(height: 16),
-                _buildFieldDetails(selected, compact, false),
+                details,
               ],
             );
           }
           return Row(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Expanded(flex: 55, child: _buildFieldList(compact, true)),
-              SizedBox(width: compact ? 16 : 20),
-              Expanded(
-                flex: 45,
-                child: _buildFieldDetails(selected, compact, true),
-              ),
+              Expanded(flex: 6, child: _buildFieldList(true, false)),
+              const SizedBox(width: 18),
+              Expanded(flex: 4, child: details),
             ],
           );
         },
@@ -595,117 +679,161 @@ class _ReviewScreenState extends State<ReviewScreen> {
     );
   }
 
-  Widget _fieldColumns(Widget name, Widget type, Widget confidence) => Row(
+  Widget _fieldColumns(
+    Widget source,
+    Widget target,
+    Widget confidence,
+    Widget review,
+  ) => Row(
     children: [
-      Expanded(flex: 42, child: name),
+      Expanded(flex: 30, child: source),
       const SizedBox(width: 10),
-      Expanded(flex: 22, child: type),
+      Expanded(flex: 32, child: target),
       const SizedBox(width: 10),
-      Expanded(flex: 36, child: confidence),
+      Expanded(flex: 23, child: confidence),
+      const SizedBox(width: 10),
+      Expanded(flex: 18, child: review),
     ],
   );
-
+  String _confidence(ReviewField field) => field.confidence == null
+      ? 'Unavailable'
+      : '${(field.confidence! * 100).toStringAsFixed(0)}%';
   Widget _buildFieldList(bool compact, bool bounded) {
-    final header = Padding(
-      padding: EdgeInsets.fromLTRB(compact ? 10 : 20, 0, compact ? 10 : 20, 8),
-      child: _fieldColumns(
-        Text(
-          'Proposed field',
-          style: _textStyle(12, color: mutedColor, weight: FontWeight.w600),
-        ),
-        Text(
-          'Suggested type',
-          style: _textStyle(12, color: mutedColor, weight: FontWeight.w600),
-        ),
-        Text(
-          'AI confidence',
-          style: _textStyle(12, color: mutedColor, weight: FontWeight.w600),
-        ),
-      ),
+    final indexes = _visible;
+    final headerStyle = _textStyle(
+      11,
+      color: mutedColor,
+      weight: FontWeight.w600,
     );
-    final hint = Padding(
-      padding: const EdgeInsets.only(top: 8),
-      child: Text(
-        'Select a field to read its description and explanation.',
-        style: _textStyle(11, color: mutedColor),
-      ),
-    );
-    if (!bounded) {
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          header,
-          for (var index = 0; index < widget.fields.length; index++)
-            _buildFieldRow(index, compact),
-          hint,
-        ],
-      );
-    }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        header,
-        Expanded(
-          child: Scrollbar(
-            controller: _fieldsScroll,
-            thumbVisibility: true,
-            child: ListView.builder(
-              controller: _fieldsScroll,
-              padding: EdgeInsets.zero,
-              itemCount: widget.fields.length,
-              itemBuilder: (context, index) => _buildFieldRow(index, compact),
+        TextField(
+          key: const ValueKey('normalization-search'),
+          controller: _search,
+          onChanged: (value) => setState(() => _query = value),
+          decoration: InputDecoration(
+            hintText: 'Search fields…',
+            prefixIcon: const Icon(Icons.search, size: 20),
+            isDense: true,
+            suffixIcon: _query.isEmpty
+                ? null
+                : IconButton(
+                    tooltip: 'Clear search',
+                    icon: const Icon(Icons.close, size: 18),
+                    onPressed: () => setState(() {
+                      _query = '';
+                      _search.clear();
+                    }),
+                  ),
+            border: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(8),
+              borderSide: const BorderSide(color: borderColor),
             ),
           ),
         ),
-        if (!compact) hint,
+        const SizedBox(height: 10),
+        Wrap(
+          spacing: 8,
+          runSpacing: 6,
+          children: [
+            ChoiceChip(
+              key: const ValueKey('normalization-all'),
+              label: const Text('All'),
+              selected: !_reviewOnly,
+              onSelected: (_) => setState(() => _reviewOnly = false),
+            ),
+            ChoiceChip(
+              key: const ValueKey('normalization-needs-review'),
+              label: const Text('Needs review'),
+              selected: _reviewOnly,
+              onSelected: (_) => setState(() => _reviewOnly = true),
+            ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        LayoutBuilder(
+          builder: (context, c) => SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: SizedBox(
+              width: c.maxWidth < 570 ? 570 : c.maxWidth,
+              child: Column(
+                children: [
+                  Container(
+                    color: backgroundColor,
+                    padding: const EdgeInsets.all(10),
+                    child: _fieldColumns(
+                      Text('Source field', style: headerStyle),
+                      Text('Proposed field', style: headerStyle),
+                      Text('AI confidence', style: headerStyle),
+                      Text('Review', style: headerStyle),
+                    ),
+                  ),
+                  SizedBox(
+                    height: (indexes.length * 48.0).clamp(48, 336),
+                    child: Scrollbar(
+                      controller: _fieldsScroll,
+                      thumbVisibility: true,
+                      child: ListView.builder(
+                        controller: _fieldsScroll,
+                        padding: EdgeInsets.zero,
+                        itemCount: indexes.length,
+                        itemBuilder: (context, i) =>
+                            _buildFieldRow(indexes[i], true),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(height: 8),
+        Text(
+          'Showing ${indexes.length} of ${widget.fields.length} fields',
+          style: _textStyle(11, color: mutedColor),
+        ),
       ],
     );
   }
 
   Widget _buildFieldRow(int index, bool compact) {
     final field = widget.fields[index];
-    final selected = index == _selectedIndex;
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 4),
-      child: Semantics(
-        selected: selected,
-        button: true,
-        child: Material(
-          color: selected ? tintColor : Colors.white,
-          borderRadius: BorderRadius.circular(8),
-          child: InkWell(
-            onTap: () => _selectField(index),
-            borderRadius: BorderRadius.circular(8),
-            child: Container(
-              constraints: BoxConstraints(minHeight: compact ? 48 : 62),
-              padding: EdgeInsets.symmetric(
-                horizontal: compact ? 10 : 20,
-                vertical: compact ? 6 : 10,
+    final visible = _visible;
+    final selected =
+        index ==
+        (visible.contains(_selectedIndex) ? _selectedIndex : visible.first);
+    return Semantics(
+      selected: selected,
+      button: true,
+      child: Material(
+        color: selected ? tintColor : Colors.white,
+        child: InkWell(
+          key: ValueKey('normalization-field-$index'),
+          onTap: () => _selectField(index),
+          child: Container(
+            constraints: const BoxConstraints(minHeight: 48),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+            decoration: const BoxDecoration(
+              border: Border(bottom: BorderSide(color: borderColor)),
+            ),
+            child: _fieldColumns(
+              Text(field.sourceField, style: _textStyle(12)),
+              Text(
+                field.proposedField,
+                style: _textStyle(12, weight: FontWeight.w600),
               ),
-              child: _fieldColumns(
-                Text(
-                  field.proposedField,
-                  style: _textStyle(13, weight: FontWeight.w600),
-                ),
-                Text(field.dataType, style: _textStyle(12, color: mutedColor)),
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      field.confidenceText,
-                      style: _textStyle(14, weight: FontWeight.w600),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      field.reviewRequired ? 'Review required' : 'AI estimate',
-                      style: _textStyle(
-                        11,
-                        color: field.reviewRequired ? warningColor : mutedColor,
-                      ),
-                    ),
-                  ],
-                ),
+              Text(
+                _confidence(field),
+                style: _textStyle(12, weight: FontWeight.w600),
               ),
+              field.reviewRequired
+                  ? _badge(
+                      'Review',
+                      color: warningColor,
+                      background: const Color(0xFFFFF2D5),
+                    )
+                  : Text('—', style: _textStyle(12, color: mutedColor)),
             ),
           ),
         ),
@@ -717,6 +845,8 @@ class _ReviewScreenState extends State<ReviewScreen> {
     final contents = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        Text('Mapping details', style: _textStyle(17, weight: FontWeight.w600)),
+        const SizedBox(height: 14),
         Text(
           field.proposedField,
           style: _textStyle(16, weight: FontWeight.w600),
@@ -735,6 +865,24 @@ class _ReviewScreenState extends State<ReviewScreen> {
           ),
         ],
         SizedBox(height: compact ? 8 : 12),
+        _badge(field.dataType, color: darkTeal, background: tintColor),
+        const SizedBox(height: 14),
+        Text(
+          'AI confidence · ${_confidence(field)}',
+          style: _textStyle(12, weight: FontWeight.w600),
+        ),
+        const SizedBox(height: 8),
+        if (field.confidence != null)
+          ClipRRect(
+            borderRadius: BorderRadius.circular(6),
+            child: LinearProgressIndicator(
+              value: field.confidence!.clamp(0, 1),
+              minHeight: 10,
+              color: teal,
+              backgroundColor: borderColor,
+            ),
+          ),
+        const SizedBox(height: 18),
         _detailBlock(
           'Field description',
           field.description.trim().isEmpty
@@ -843,7 +991,7 @@ class _ReviewScreenState extends State<ReviewScreen> {
                 borderRadius: BorderRadius.circular(8),
               ),
             ),
-            child: const Text('Evaluate this result'),
+            child: const Text('Evaluate'),
           ),
           FilledButton(
             onPressed: canDownload ? widget.onContinueToDownload : null,
@@ -905,9 +1053,7 @@ class _ReviewScreenState extends State<ReviewScreen> {
                 if (smallScreen)
                   Padding(
                     padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-                    child: Row(
-                      children: [Expanded(child: _normalizeNavigation())],
-                    ),
+                    child: const AppNavigationLinks(horizontal: true),
                   ),
                 Expanded(
                   child: Row(
@@ -935,15 +1081,7 @@ class _ReviewScreenState extends State<ReviewScreen> {
       ),
       child: Row(
         children: [
-          Image.asset(
-            'assets/brand/normalign.png',
-            width: 40,
-            height: 40,
-            fit: BoxFit.contain,
-            semanticLabel: 'NormAlign logo',
-          ),
-          const SizedBox(width: 10),
-          Text('NormAlign', style: _textStyle(25, weight: FontWeight.w700)),
+          const AppBrand(),
           if (!smallScreen) ...[
             const SizedBox(width: 20),
             Container(width: 1, height: 24, color: borderColor),
@@ -968,58 +1106,11 @@ class _ReviewScreenState extends State<ReviewScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            'WORKSPACE',
-            style: _textStyle(11, color: mutedColor, weight: FontWeight.w600),
-          ),
-          const SizedBox(height: 24),
-          _normalizeNavigation(),
+          const AppNavigationLinks(),
           const Spacer(),
           const Divider(color: borderColor),
           const SizedBox(height: 8),
           UploadLimitNote(style: _textStyle(12, color: mutedColor)),
-        ],
-      ),
-    );
-  }
-
-  Widget _normalizeNavigation() => _navigationButton(
-    label: 'Normalize data',
-    iconName: 'file_up_sidebar',
-    selected: true,
-    onPressed: () {}, // Already in the normalization flow.
-  );
-
-  Widget _navigationButton({
-    required String label,
-    required String iconName,
-    bool selected = false,
-    VoidCallback? onPressed,
-  }) {
-    return TextButton(
-      onPressed: onPressed,
-      style: TextButton.styleFrom(
-        foregroundColor: teal,
-        backgroundColor: selected ? tintColor : Colors.transparent,
-        minimumSize: const Size(0, 48),
-        padding: const EdgeInsets.all(12),
-        alignment: Alignment.centerLeft,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-      ),
-      child: Row(
-        children: [
-          SvgPicture.asset('assets/icons/$iconName.svg', width: 20, height: 20),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Text(
-              label,
-              style: _textStyle(
-                13,
-                color: selected ? darkTeal : mutedColor,
-                weight: FontWeight.w600,
-              ),
-            ),
-          ),
         ],
       ),
     );

@@ -84,7 +84,7 @@ Future<void> tapText(WidgetTester tester, String label) async {
 
 void main() {
   testWidgets(
-    'Evaluate reuses analysis, caches results, and preserves CSV download',
+    'Evaluate reuses analysis, caches results, and preserves Excel download',
     (tester) async {
       viewport(tester, const Size(1440, 900));
       var analysisCalls = 0, evaluationCalls = 0, downloadCalls = 0;
@@ -98,10 +98,15 @@ void main() {
       final evaluationApi = EvaluationApi(
         evaluateUrl: Uri.parse('http://test/evaluate'),
         clientFactory: () => MockClient((request) async {
+          if (request.url.path == '/ground-truth') {
+            return http.Response('{"ground_truth_id":"gt-test"}', 201);
+          }
+          expect(request.url.queryParameters['ground_truth_id'], 'gt-test');
           evaluationCalls++;
           expect(request.method, 'POST');
           expect(jsonDecode(request.body), {
             'data': {
+              'normalized': analysisFixture()['data']['normalized'],
               'model': 'test-model',
               'mappings': [
                 {
@@ -116,7 +121,7 @@ void main() {
           return http.Response(jsonEncode(evaluationFixture()), 200);
         }),
       );
-      final csvApi = NormalizationApi(
+      final excelApi = NormalizationApi(
         normalizeUrl: Uri.parse('http://test/normalize'),
         clientFactory: () => MockClient((request) async {
           downloadCalls++;
@@ -125,10 +130,10 @@ void main() {
             request.url.path,
             '/normalize/ce478d9b2f174813a78b58a89fd202f0',
           );
-          return http.Response(
-            'employee_id\nA001\n',
+          return http.Response.bytes(
+            [80, 75, 3, 4, 0, 255, 128],
             200,
-            headers: {'content-type': 'text/csv'},
+            headers: {'content-type': normalizedExcelMimeType},
           );
         }),
       );
@@ -143,20 +148,31 @@ void main() {
             fileSize: 17,
             api: analysisApi,
             evaluationApi: evaluationApi,
-            normalizationApi: csvApi,
+            pickEvaluationFile: (_) async => XFile.fromData(
+              Uint8List.fromList(
+                utf8.encode(
+                  'source,Employee_ID\naccepted_names,employee_id\ncategory,easy',
+                ),
+              ),
+              name: 'truth.csv',
+              path: 'truth.csv',
+            ),
+            normalizationApi: excelApi,
           ),
         ),
       );
       await tester.pumpAndSettle();
       await tapText(tester, 'Continue to results');
-      await tapText(tester, 'Evaluate this result');
+      await tapText(tester, 'Evaluate');
+      await tapText(tester, 'Choose ground truth');
+      await tapText(tester, 'Run evaluation');
       expect(find.byType(EvaluationResultsScreen), findsOneWidget);
       expect(find.text('100%'), findsNWidgets(3));
       expect(find.text('0%'), findsOneWidget);
       expect(analysisCalls, 1);
       expect(evaluationCalls, 1);
       expect(downloadCalls, 0);
-      expect(find.text('Evaluate results'), findsNothing);
+      expect(find.text('Evaluate results'), findsOneWidget);
       final searchField = find.byKey(
         const ValueKey('evaluation-mapping-search'),
       );
@@ -190,10 +206,16 @@ void main() {
       expect(downloadCalls, 0);
       await tapText(tester, 'Back to review');
       expect(find.byType(ReviewScreen), findsOneWidget);
-      await tapText(tester, 'Evaluate this result');
+      await tapText(tester, 'Evaluate');
       expect(evaluationCalls, 1);
       await tapText(tester, 'Continue to download');
       expect(find.byType(DownloadScreen), findsOneWidget);
+      expect(
+        tester
+            .widget<DownloadScreen>(find.byType(DownloadScreen))
+            .outputFileName,
+        'hr_normalized.xlsx',
+      );
       expect(downloadCalls, 1);
       expect(analysisCalls, 1);
       expect(tester.takeException(), isNull);
@@ -214,7 +236,11 @@ void main() {
       );
       final evaluationApi = EvaluationApi(
         evaluateUrl: Uri.parse('http://test/evaluate'),
-        clientFactory: () => MockClient((_) async {
+        clientFactory: () => MockClient((request) async {
+          if (request.url.path == '/ground-truth') {
+            return http.Response('{"ground_truth_id":"gt-test"}', 201);
+          }
+          expect(request.url.queryParameters['ground_truth_id'], 'gt-test');
           evaluationCalls++;
           return evaluationCalls == 1
               ? http.Response('unavailable', 503)
@@ -232,12 +258,23 @@ void main() {
             fileSize: 1,
             api: analysisApi,
             evaluationApi: evaluationApi,
+            pickEvaluationFile: (_) async => XFile.fromData(
+              Uint8List.fromList(
+                utf8.encode(
+                  'source,Employee_ID\naccepted_names,employee_id\ncategory,easy',
+                ),
+              ),
+              name: 'truth.csv',
+              path: 'truth.csv',
+            ),
           ),
         ),
       );
       await tester.pumpAndSettle();
       await tapText(tester, 'Continue to results');
-      await tapText(tester, 'Evaluate this result');
+      await tapText(tester, 'Evaluate');
+      await tapText(tester, 'Choose ground truth');
+      await tapText(tester, 'Run evaluation');
       expect(find.text('Evaluation could not finish'), findsOneWidget);
       expect(evaluationCalls, 1);
       await tapText(tester, 'Try again');
@@ -268,7 +305,19 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
-        expect(find.text('Unavailable'), findsOneWidget);
+        final mappingAccuracyCard = find.byWidgetPredicate(
+          (widget) =>
+              widget is Tooltip &&
+              widget.message == 'Correct mappings among the returned mappings.',
+        );
+        expect(mappingAccuracyCard, findsOneWidget);
+        expect(
+          find.descendant(
+            of: mappingAccuracyCard,
+            matching: find.text('Unavailable'),
+          ),
+          findsOneWidget,
+        );
         expect(find.text('0%'), findsOneWidget);
         await tester.ensureVisible(find.text('Not in reference'));
         expect(find.text('Not in reference'), findsOneWidget);

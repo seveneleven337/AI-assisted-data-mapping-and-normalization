@@ -24,8 +24,9 @@ Map<String, dynamic> analysis() => {
     'model': 'test-model',
     'download_id': 'not-for-evaluation',
     'normalized': {
+      'columns': ['employee_id'],
       'rows': [
-        {'private': 'not-for-evaluation'},
+        {'employee_id': 'A001'},
       ],
     },
     'mappings': <Map<String, dynamic>>[
@@ -70,7 +71,12 @@ Future<void> main() async {
   var calls = 0;
   final client = RecordingClient((sent) async {
     calls++;
-    check(sent.method == 'POST' && sent.url == url, 'POST route');
+    check(
+      sent.method == 'POST' &&
+          sent.url ==
+              url.replace(queryParameters: {'ground_truth_id': 'gt-test'}),
+      'POST route',
+    );
     check(
       sent.headers['content-type']!.contains('application/json'),
       'JSON content type',
@@ -79,8 +85,11 @@ Future<void> main() async {
     check(body.keys.length == 1 && body.containsKey('data'), 'data envelope');
     final data = body['data'] as Map;
     check(
-      data.keys.length == 2 && data['model'] == 'test-model',
-      'only needed data',
+      data.keys.length == 3 &&
+          data['model'] == 'test-model' &&
+          jsonEncode(data['normalized']) ==
+              jsonEncode(analysis()['data']['normalized']),
+      'mapping and normalized-value data retained',
     );
     final map = data['mappings'][0] as Map;
     check(
@@ -98,7 +107,7 @@ Future<void> main() async {
     );
   });
   final api = EvaluationApi(evaluateUrl: url, clientFactory: () => client);
-  final evaluated = await api.evaluate(request);
+  final evaluated = await api.evaluate(request, groundTruthId: 'gt-test');
   check(calls == 1 && client.closed, 'one request and cleanup');
   check(
     evaluated.metrics.mappingAccuracy == 1 &&
@@ -134,23 +143,109 @@ Future<void> main() async {
     parsed.mappings.single.expected == null && !parsed.mappings.single.correct,
     'unknown source preserved',
   );
-  final schema = analysis();
-  schema['data']['proposed_schema'] = {
-    'fields': [
-      {
-        'name': 'employee_id',
-        'dtype': 'string',
-        'description': 'Identifier',
-        'sources': ['Employee_ID'],
-        'ignored': 'extra',
-      },
-    ],
-  };
-  final schemaRequest = EvaluationRequest.fromAnalysis(schema).toJson();
+  final timed = analysis();
+  timed['data']['time'] = {'gemini_ms': 1000};
+  timed['data']['tokens'] = {'total': 50};
+  timed['data']['summary'] = {'rows': 10};
+  final timedRequest = EvaluationRequest.fromAnalysis(timed).toJson();
   check(
-    schemaRequest['data']['proposed_schema']['fields'][0].length == 4,
-    'optional schema filtered',
+    timedRequest['data']['time']['gemini_ms'] == 1000,
+    'processing metadata retained',
   );
+  check(timedRequest['data']['tokens']['total'] == 50, 'tokens retained');
+  check(timedRequest['data']['summary']['rows'] == 10, 'rows retained');
+  final extended = result();
+  extended['value_metrics'] = {
+    'rows_evaluated': 100,
+    'mean_column_conformance': 0.95,
+  };
+  extended['category_accuracy'] = {
+    'easy': {'accuracy': 1.0, 'correct': 1, 'total': 1},
+  };
+  extended['success_criteria'] = {'highest_tier': 'baseline', 'tiers': []};
+  extended['value_success_criteria'] = {'highest_tier': null, 'tiers': []};
+  extended['domain_knowledge_used'] = true;
+  final dashboard = EvaluationResult.fromJson(extended);
+  check(
+    dashboard.valueMetrics['rows_evaluated'] == 100,
+    'value metrics retained',
+  );
+  check(
+    dashboard.categoryAccuracy['easy']['correct'] == 1,
+    'category metrics retained',
+  );
+  check(
+    dashboard.successCriteria['highest_tier'] == 'baseline',
+    'criteria retained',
+  );
+  check(
+    dashboard.valueSuccessCriteria['highest_tier'] == null,
+    'unmet criteria retained',
+  );
+  check(dashboard.domainKnowledgeUsed == true, 'domain result retained');
+  timed['data']['domain'] = {'sent': true, 'name': 'hr', 'has_knowledge': true};
+  check(
+    EvaluationRequest.fromAnalysis(timed).toJson()['data']['domain']['name'] ==
+        'hr',
+    'domain input retained',
+  );
+  final routes = <String>[];
+  final uploadApi = EvaluationApi(
+    evaluateUrl: url,
+    clientFactory: () => MockClient((sent) async {
+      routes.add(sent.url.path);
+      if (sent.url.path.endsWith('/evaluate-offline')) {
+        check(
+          sent.url.queryParameters['ground_truth_id'] == 'gt',
+          'offline ground truth ID',
+        );
+        check(
+          sent.url.queryParameters['response_id'] == 'response',
+          'offline response ID',
+        );
+        check(sent.body.isEmpty, 'offline has no analysis body');
+        return http.Response.bytes(utf8.encode(jsonEncode(result())), 200);
+      }
+      check(
+        sent.headers['content-type']!.contains('multipart/form-data'),
+        'multipart upload',
+      );
+      check(sent.body.contains('name="file"'), 'file field');
+      if (sent.url.path.endsWith('/ground-truth')) {
+        check(
+          sent.body.contains('filename="truth.csv"'),
+          'ground truth filename',
+        );
+        return http.Response('{"ground_truth_id":"gt"}', 201);
+      }
+      check(sent.body.contains('filename="analysis.json"'), 'JSON filename');
+      return http.Response('{"response_id":"response"}', 201);
+    }),
+  );
+  final gt = await uploadApi.uploadGroundTruth(
+    'truth.csv',
+    utf8.encode('source,ID'),
+  );
+  final responseId = await uploadApi.uploadBackendResponse(
+    'analysis.json',
+    utf8.encode(jsonEncode(analysis())),
+  );
+  await uploadApi.evaluateOffline(groundTruthId: gt, responseId: responseId);
+  check(
+    routes.join(',') ==
+        '/evaluation-api/ground-truth,/evaluation-api/backend-responses,/evaluation-api/evaluate-offline',
+    'correct proxy routes only',
+  );
+  for (final invalid in [<int>[], List.filled(5 * 1024 * 1024 + 1, 65)]) {
+    var rejected = false;
+    try {
+      await uploadApi.uploadGroundTruth('truth.csv', invalid);
+    } on EvaluationApiException {
+      rejected = true;
+    }
+    check(rejected, 'invalid upload rejected locally');
+  }
+  check(routes.length == 3, 'invalid uploads never sent');
   for (final invalid in [double.nan, -0.1, 1.1, null]) {
     final bad = analysis();
     bad['data']['mappings'][0]['confidence'] = invalid;
@@ -185,7 +280,7 @@ Future<void> main() async {
       await EvaluationApi(
         evaluateUrl: url,
         clientFactory: () => errorClient,
-      ).evaluate(request);
+      ).evaluate(request, groundTruthId: 'gt-test');
       throw StateError('Error response accepted');
     } on EvaluationApiException catch (error) {
       check(
@@ -228,7 +323,7 @@ Future<void> main() async {
     await EvaluationApi(
       evaluateUrl: url,
       clientFactory: () => offline,
-    ).evaluate(request);
+    ).evaluate(request, groundTruthId: 'gt-test');
     throw StateError('offline accepted');
   } on EvaluationApiException catch (error) {
     check(error.message.contains('Could not reach'), 'offline classified');
@@ -236,14 +331,14 @@ Future<void> main() async {
   check(offline.closed, 'offline cleanup');
   final slow = RecordingClient((_) async {
     await Future<void>.delayed(const Duration(milliseconds: 30));
-    return http.Response(jsonEncode(result()), 200);
+    return http.Response.bytes(utf8.encode(jsonEncode(result())), 200);
   });
   try {
     await EvaluationApi(
       evaluateUrl: url,
       clientFactory: () => slow,
       timeout: const Duration(milliseconds: 1),
-    ).evaluate(request);
+    ).evaluate(request, groundTruthId: 'gt-test');
     throw StateError('timeout accepted');
   } on EvaluationApiException catch (error) {
     check(error.message.contains('timed out'), 'timeout classified');

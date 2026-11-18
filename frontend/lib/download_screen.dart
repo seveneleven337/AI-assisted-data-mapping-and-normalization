@@ -1,3 +1,4 @@
+import 'app_navigation.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
@@ -58,7 +59,7 @@ class DownloadScreen extends StatelessWidget {
   }
 
   String get _outputDetails {
-    final details = <String>['CSV'];
+    final details = <String>['Excel (.xlsx)'];
     final count = fieldCount;
     final bytes = outputFileSize;
     if (count != null && count >= 0) {
@@ -82,9 +83,7 @@ class DownloadScreen extends StatelessWidget {
                 if (smallScreen)
                   Padding(
                     padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-                    child: Row(
-                      children: [Expanded(child: _normalizeNavigation())],
-                    ),
+                    child: const AppNavigationLinks(horizontal: true),
                   ),
                 Expanded(
                   child: Row(
@@ -127,8 +126,8 @@ class DownloadScreen extends StatelessWidget {
               SizedBox(height: compact ? 4 : 8),
               Text(
                 _hasOutput
-                    ? 'Download your normalized data as a CSV file.'
-                    : 'Your normalized CSV will be available here after export.',
+                    ? 'Download your normalized data as an Excel file with evaluation metadata.'
+                    : 'Your normalized Excel file will be available here after export.',
                 style: _textStyle(14, color: mutedColor),
               ),
               SizedBox(height: compact ? 12 : 24),
@@ -194,7 +193,7 @@ class DownloadScreen extends StatelessWidget {
           ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 600),
             child: Text(
-              'No CSV is available yet. Return to Review and choose Continue to download.',
+              'No Excel file is available yet. Return to Review and choose Continue to download.',
               textAlign: TextAlign.center,
               style: _textStyle(12, color: mutedColor),
             ),
@@ -334,10 +333,7 @@ class DownloadScreen extends StatelessWidget {
     children: [
       _secondaryButton('Back to review', _savingOutput ? null : onBack),
       if (_hasOutput)
-        _secondaryButton(
-          'Evaluate this result',
-          _savingOutput ? null : onEvaluate,
-        ),
+        _secondaryButton('Evaluate', _savingOutput ? null : onEvaluate),
       if (onHome != null)
         _secondaryButton('Back to home', _savingOutput ? null : onHome),
     ],
@@ -365,15 +361,7 @@ class DownloadScreen extends StatelessWidget {
     ),
     child: Row(
       children: [
-        Image.asset(
-          'assets/brand/normalign.png',
-          width: 40,
-          height: 40,
-          fit: BoxFit.contain,
-          semanticLabel: 'NormAlign logo',
-        ),
-        const SizedBox(width: 10),
-        Text('NormAlign', style: _textStyle(25, weight: FontWeight.w700)),
+        const AppBrand(),
         if (!smallScreen) ...[
           const SizedBox(width: 20),
           Container(width: 1, height: 24, color: borderColor),
@@ -396,58 +384,13 @@ class DownloadScreen extends StatelessWidget {
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          'WORKSPACE',
-          style: _textStyle(11, color: mutedColor, weight: FontWeight.w600),
-        ),
-        const SizedBox(height: 24),
-        _normalizeNavigation(),
+        const AppNavigationLinks(),
         const Spacer(),
         const Divider(color: borderColor),
         const SizedBox(height: 8),
         Text(
           'One CSV file at a time.',
           style: _textStyle(12, color: mutedColor),
-        ),
-      ],
-    ),
-  );
-
-  Widget _normalizeNavigation() => _navigationButton(
-    label: 'Normalize data',
-    iconName: 'file_up_sidebar',
-    selected: true,
-    onPressed: _savingOutput ? null : onStartNewRun,
-  );
-
-  Widget _navigationButton({
-    required String label,
-    required String iconName,
-    bool selected = false,
-    VoidCallback? onPressed,
-  }) => TextButton(
-    onPressed: onPressed,
-    style: TextButton.styleFrom(
-      foregroundColor: teal,
-      backgroundColor: selected ? tintColor : Colors.transparent,
-      minimumSize: const Size(0, 48),
-      padding: const EdgeInsets.all(12),
-      alignment: Alignment.centerLeft,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-    ),
-    child: Row(
-      children: [
-        SvgPicture.asset('assets/icons/$iconName.svg', width: 20, height: 20),
-        const SizedBox(width: 10),
-        Expanded(
-          child: Text(
-            label,
-            style: _textStyle(
-              13,
-              color: selected ? darkTeal : mutedColor,
-              weight: FontWeight.w600,
-            ),
-          ),
         ),
       ],
     ),

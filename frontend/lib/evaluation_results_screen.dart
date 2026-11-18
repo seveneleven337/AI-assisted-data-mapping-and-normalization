@@ -1,5 +1,6 @@
+import 'evaluation_dashboard_charts.dart';
+import 'app_navigation.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter_svg/flutter_svg.dart';
 import 'evaluation_api.dart';
 import 'evaluation_mapping_details.dart';
 
@@ -8,6 +9,9 @@ class EvaluationResultsScreen extends StatelessWidget {
     super.key,
     required this.fileName,
     this.result,
+    this.referenceName = 'uploaded ground truth',
+    this.standalone = false,
+    this.onChangeFiles,
     this.isLoading = false,
     this.errorMessage,
     this.downloadError,
@@ -18,7 +22,9 @@ class EvaluationResultsScreen extends StatelessWidget {
     this.onStartNewRun,
     this.onHome,
   });
-  final String fileName;
+  final String fileName, referenceName;
+  final bool standalone;
+  final VoidCallback? onChangeFiles;
   final EvaluationResult? result;
   final bool isLoading, isPreparingDownload;
   final String? errorMessage, downloadError;
@@ -62,17 +68,7 @@ class EvaluationResultsScreen extends StatelessWidget {
                 ),
                 child: Row(
                   children: [
-                    Image.asset(
-                      'assets/brand/normalign.png',
-                      width: 40,
-                      height: 40,
-                      semanticLabel: 'NormAlign logo',
-                    ),
-                    const SizedBox(width: 10),
-                    Text(
-                      'NormAlign',
-                      style: _style(25, weight: FontWeight.w700),
-                    ),
+                    const AppBrand(),
                     if (!small) ...[
                       const SizedBox(width: 20),
                       Container(width: 1, height: 24, color: border),
@@ -88,7 +84,7 @@ class EvaluationResultsScreen extends StatelessWidget {
               if (small)
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 16),
-                  child: Row(children: [Expanded(child: _navigation())]),
+                  child: const AppNavigationLinks(horizontal: true),
                 ),
               Expanded(
                 child: Row(
@@ -104,20 +100,11 @@ class EvaluationResultsScreen extends StatelessWidget {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text(
-                              'WORKSPACE',
-                              style: _style(
-                                11,
-                                color: muted,
-                                weight: FontWeight.w600,
-                              ),
-                            ),
-                            const SizedBox(height: 24),
-                            _navigation(),
+                            const AppNavigationLinks(),
                             const Spacer(),
                             const Divider(color: border),
                             Text(
-                              'Reference: HR test dataset\nhr_001',
+                              'Reference: $referenceName',
                               style: _style(12, color: muted),
                             ),
                           ],
@@ -150,10 +137,13 @@ class EvaluationResultsScreen extends StatelessWidget {
                                             weight: FontWeight.w700,
                                           ),
                                         ),
-                                        TextButton(
-                                          onPressed: onStartNewRun,
-                                          child: const Text('Start a new run'),
-                                        ),
+                                        if (onStartNewRun != null)
+                                          TextButton(
+                                            onPressed: onStartNewRun,
+                                            child: const Text(
+                                              'Start a new run',
+                                            ),
+                                          ),
                                       ],
                                     ),
                                     const SizedBox(height: 6),
@@ -163,7 +153,7 @@ class EvaluationResultsScreen extends StatelessWidget {
                                     ),
                                     const SizedBox(height: 12),
                                     _notice(
-                                      'Compared with the built-in HR reference (hr_001). These scores assess column mappings, not individual CSV values.',
+                                      'Compared with $referenceName. These scores assess column mappings.',
                                     ),
                                     const SizedBox(height: 16),
                                     if (isLoading)
@@ -201,35 +191,50 @@ class EvaluationResultsScreen extends StatelessWidget {
                                 runSpacing: 8,
                                 alignment: WrapAlignment.end,
                                 children: [
+                                  if (onHome != null)
+                                    TextButton(
+                                      onPressed: onHome,
+                                      child: const Text('Back to home'),
+                                    ),
+                                  if (onChangeFiles != null && !standalone)
+                                    TextButton(
+                                      onPressed: onChangeFiles,
+                                      child: const Text('Change ground truth'),
+                                    ),
                                   OutlinedButton(
                                     onPressed: onBackToReview,
-                                    child: const Text('Back to review'),
+                                    child: Text(
+                                      standalone
+                                          ? 'Back to files'
+                                          : 'Back to review',
+                                    ),
                                   ),
-                                  FilledButton.icon(
-                                    onPressed: onDownload,
-                                    icon: isPreparingDownload
-                                        ? const SizedBox(
-                                            width: 16,
-                                            height: 16,
-                                            child: CircularProgressIndicator(
-                                              strokeWidth: 2,
+                                  if (!standalone)
+                                    FilledButton.icon(
+                                      onPressed: onDownload,
+                                      icon: isPreparingDownload
+                                          ? const SizedBox(
+                                              width: 16,
+                                              height: 16,
+                                              child: CircularProgressIndicator(
+                                                strokeWidth: 2,
+                                              ),
+                                            )
+                                          : const Icon(
+                                              Icons.arrow_forward,
+                                              size: 18,
                                             ),
-                                          )
-                                        : const Icon(
-                                            Icons.arrow_forward,
-                                            size: 18,
-                                          ),
-                                    label: Text(
-                                      isPreparingDownload
-                                          ? 'Preparing download…'
-                                          : 'Continue to download',
+                                      label: Text(
+                                        isPreparingDownload
+                                            ? 'Preparing download…'
+                                            : 'Continue to download',
+                                      ),
+                                      style: FilledButton.styleFrom(
+                                        backgroundColor: teal,
+                                        foregroundColor: Colors.white,
+                                        minimumSize: const Size(0, 44),
+                                      ),
                                     ),
-                                    style: FilledButton.styleFrom(
-                                      backgroundColor: teal,
-                                      foregroundColor: Colors.white,
-                                      minimumSize: const Size(0, 44),
-                                    ),
-                                  ),
                                 ],
                               ),
                             ),
@@ -253,10 +258,6 @@ class EvaluationResultsScreen extends StatelessWidget {
                         style: _style(11, color: muted),
                       ),
                     ),
-                    TextButton(
-                      onPressed: onHome,
-                      child: const Text('Back to home'),
-                    ),
                   ],
                 ),
               ),
@@ -267,42 +268,16 @@ class EvaluationResultsScreen extends StatelessWidget {
     ),
   );
 
-  Widget _navigation() => TextButton(
-    onPressed: onStartNewRun,
-    style: TextButton.styleFrom(
-      backgroundColor: Colors.transparent,
-      minimumSize: const Size(0, 48),
-      padding: const EdgeInsets.all(12),
-      alignment: Alignment.centerLeft,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-    ),
-    child: Row(
-      children: [
-        SvgPicture.asset(
-          'assets/icons/file_up_sidebar.svg',
-          width: 20,
-          height: 20,
-        ),
-        const SizedBox(width: 10),
-        Expanded(
-          child: Text(
-            'Normalize data',
-            style: _style(13, color: muted, weight: FontWeight.w600),
-          ),
-        ),
-      ],
-    ),
-  );
-
   Widget _progress() => Semantics(
-    label:
-        'Step 3 of 4: Review. Optional evaluation of this normalization result.',
+    label: standalone
+        ? 'Step 3 of 3: Results'
+        : 'Step 3 of 4: Review. Optional evaluation of this normalization result.',
     child: ExcludeSemantics(
       child: Wrap(
         spacing: 20,
         runSpacing: 10,
         children: [
-          for (var i = 0; i < 4; i++)
+          for (var i = 0; i < (standalone ? 3 : 4); i++)
             Row(
               mainAxisSize: MainAxisSize.min,
               children: [
@@ -322,7 +297,9 @@ class EvaluationResultsScreen extends StatelessWidget {
                 ),
                 const SizedBox(width: 8),
                 Text(
-                  ['Upload', 'Processing', 'Review', 'Download'][i],
+                  (standalone
+                      ? ['Upload', 'Processing', 'Results']
+                      : ['Upload', 'Processing', 'Review', 'Download'])[i],
                   style: _style(
                     12,
                     color: i == 2 ? teal : muted,
@@ -370,7 +347,7 @@ class EvaluationResultsScreen extends StatelessWidget {
         const SizedBox(height: 8),
         Text(
           loading
-              ? 'Comparing the analysis result with the saved HR reference.'
+              ? 'Comparing the analysis result with your uploaded ground truth.'
               : errorMessage!,
           textAlign: TextAlign.center,
           style: _style(13, color: muted),
@@ -403,7 +380,7 @@ class EvaluationResultsScreen extends StatelessWidget {
           (
             'Coverage',
             data.metrics.coverage,
-            'HR reference fields represented in the mappings.',
+            'Ground-truth fields represented in the mappings.',
           ),
           (
             'High-confidence accuracy',
@@ -465,12 +442,22 @@ class EvaluationResultsScreen extends StatelessWidget {
     if (data.mappings.any((mapping) => mapping.expected == null)) ...[
       const SizedBox(height: 12),
       _notice(
-        'Some source fields are not in the HR reference. The service counts these as incorrect. These scores are not a general accuracy measure for a different dataset.',
+        'Some source fields are not in the uploaded reference. The service counts these as incorrect. These scores are not a general accuracy measure for a different dataset.',
         warning: true,
       ),
     ],
+    for (final warning in data.warnings) ...[
+      const SizedBox(height: 12),
+      _notice(warning, warning: true),
+    ],
+    const SizedBox(height: 16),
+    EvaluationDashboardCharts(data: data),
     const SizedBox(height: 18),
-    EvaluationMappingDetails(mappings: data.mappings),
+    Container(
+      decoration: _card(),
+      padding: const EdgeInsets.all(18),
+      child: EvaluationMappingDetails(mappings: data.mappings),
+    ),
     if (data.unmappedSources.isNotEmpty) ...[
       const SizedBox(height: 12),
       _notice(

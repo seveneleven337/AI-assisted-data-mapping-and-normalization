@@ -30,8 +30,10 @@ void _viewport(WidgetTester tester, double width) {
 Future<void> _show(WidgetTester tester, Widget screen) async {
   await tester.pumpWidget(MaterialApp(home: screen));
   await tester.pumpAndSettle();
-  expect(find.text('Evaluate results'), findsNothing);
+  expect(find.text('Evaluate results'), findsOneWidget);
   expect(find.text('Normalize data'), findsWidgets);
+  expect(find.text('WORKSPACE'), findsNothing);
+  expect(find.byKey(const ValueKey('home-logo')), findsOneWidget);
   expect(tester.takeException(), isNull);
 }
 
@@ -66,7 +68,10 @@ void main() {
       var started = false;
       await _show(tester, WelcomeScreen(onNormalize: () => started = true));
       expect(find.text('Evaluate after normalization'), findsOneWidget);
-      expect(find.widgetWithText(TextButton, 'Evaluate results'), findsNothing);
+      expect(
+        find.widgetWithText(TextButton, 'Evaluate results'),
+        findsOneWidget,
+      );
       await tester.tap(find.widgetWithText(TextButton, 'Normalize data'));
       await tester.pumpAndSettle();
       expect(started, isTrue);
@@ -75,10 +80,10 @@ void main() {
         tester,
         NormalizeScreen(settingsClientFactory: _settingsClient),
       );
-      expect(find.text('Evaluate this result'), findsNothing);
+      expect(find.text('Evaluate'), findsNothing);
     });
 
-    testWidgets('processing has no standalone evaluation at $width px', (
+    testWidgets('processing exposes both workspace destinations at $width px', (
       tester,
     ) async {
       _viewport(tester, width);
@@ -92,7 +97,7 @@ void main() {
           onEvaluate: () => evaluated = true,
         ),
       );
-      expect(find.text('Evaluate this result'), findsNothing);
+      expect(find.text('Evaluate'), findsNothing);
       expect(evaluated, isFalse);
     });
 
@@ -110,7 +115,7 @@ void main() {
           onEvaluateResult: () => evaluated++,
         ),
       );
-      await _tapAction(tester, 'Evaluate this result');
+      await _tapAction(tester, 'Evaluate');
       expect(evaluated, 1);
 
       await _show(
@@ -126,7 +131,7 @@ void main() {
       expect(
         tester
             .widget<OutlinedButton>(
-              find.widgetWithText(OutlinedButton, 'Evaluate this result'),
+              find.widgetWithText(OutlinedButton, 'Evaluate'),
             )
             .onPressed,
         isNull,
@@ -143,7 +148,7 @@ void main() {
       expect(
         tester
             .widget<OutlinedButton>(
-              find.widgetWithText(OutlinedButton, 'Evaluate this result'),
+              find.widgetWithText(OutlinedButton, 'Evaluate'),
             )
             .onPressed,
         isNull,
@@ -164,7 +169,7 @@ void main() {
             onEvaluate: () => evaluated++,
           ),
         );
-        await _tapAction(tester, 'Evaluate this result');
+        await _tapAction(tester, 'Evaluate');
         expect(evaluated, 1);
 
         await _show(
@@ -179,7 +184,7 @@ void main() {
         expect(
           tester
               .widget<OutlinedButton>(
-                find.widgetWithText(OutlinedButton, 'Evaluate this result'),
+                find.widgetWithText(OutlinedButton, 'Evaluate'),
               )
               .onPressed,
           isNull,
@@ -192,7 +197,7 @@ void main() {
             onEvaluate: () => evaluated++,
           ),
         );
-        expect(find.text('Evaluate this result'), findsNothing);
+        expect(find.text('Evaluate'), findsNothing);
         expect(evaluated, 1);
       },
     );

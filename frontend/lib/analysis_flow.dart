@@ -1,3 +1,4 @@
+import 'app_navigation.dart';
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -5,7 +6,7 @@ import 'package:flutter/material.dart';
 import 'api_service.dart';
 import 'download_screen.dart';
 import 'evaluation_api.dart';
-import 'evaluation_results_screen.dart';
+import 'evaluation_upload_screen.dart';
 import 'normalization_api.dart';
 import 'processing_screen.dart';
 import 'review_screen.dart';
@@ -25,6 +26,7 @@ class AnalysisFlowScreen extends StatefulWidget {
     this.normalizationApi,
     this.evaluationApi,
     this.saveCsv,
+    this.pickEvaluationFile,
   }) : assert(fileSize >= 0);
 
   final XFile file;
@@ -32,6 +34,7 @@ class AnalysisFlowScreen extends StatefulWidget {
   final String? domain;
 
   /// Optional service injection for offline tests.
+  final EvaluationFilePicker? pickEvaluationFile;
   final AnalysisApi? api;
   final NormalizationApi? normalizationApi;
   final EvaluationApi? evaluationApi;
@@ -68,8 +71,7 @@ class _AnalysisFlowScreenState extends State<AnalysisFlowScreen> {
   bool _isSaving = false;
   bool _downloadRequested = false;
   Map<String, dynamic>? _analysisResponse;
-  EvaluationResult? _evaluationResult;
-  String? _evaluationError;
+  final _evaluationSession = EvaluationSession();
   bool _showEvaluation = false;
   bool _isEvaluating = false;
   static const _evaluationApiUrl = String.fromEnvironment('EVALUATION_API_URL');
@@ -208,49 +210,14 @@ class _AnalysisFlowScreenState extends State<AnalysisFlowScreen> {
       return;
     }
     setState(() => _showEvaluation = true);
-    if (_evaluationResult != null || _isEvaluating) return;
-    ScaffoldMessenger.of(context).hideCurrentSnackBar();
-    setState(() {
-      _isEvaluating = true;
-      _evaluationError = null;
-    });
-    try {
-      final request = EvaluationRequest.fromAnalysis(response);
-      final api = widget.evaluationApi ?? _createEvaluationApi();
-      final result = await api.evaluate(request);
-      if (!_canAcceptResult) return;
-      setState(() => _evaluationResult = result);
-    } on EvaluationApiException catch (error) {
-      if (_canAcceptResult) setState(() => _evaluationError = error.message);
-    } on FormatException {
-      if (_canAcceptResult) {
-        setState(
-          () => _evaluationError =
-              'This analysis result is missing valid information for evaluation. '
-              'Your review and CSV download are still available.',
-        );
-      }
-    } on ArgumentError {
-      if (_canAcceptResult) {
-        setState(
-          () => _evaluationError =
-              'The evaluation address is not configured correctly.',
-        );
-      }
-    } catch (_) {
-      if (_canAcceptResult) {
-        setState(
-          () => _evaluationError =
-              'Evaluation could not finish. You can try again or return to review.',
-        );
-      }
-    } finally {
-      if (_canAcceptResult) setState(() => _isEvaluating = false);
-    }
   }
 
   void _backFromEvaluation() {
-    if (!_canAcceptResult || _exitInProgress || _isPreparingCsv || _isSaving) {
+    if (!_canAcceptResult ||
+        _exitInProgress ||
+        _isPreparingCsv ||
+        _isSaving ||
+        _isEvaluating) {
       return;
     }
     setState(() {
@@ -304,7 +271,7 @@ class _AnalysisFlowScreenState extends State<AnalysisFlowScreen> {
       _showMessage(error.message);
     } catch (_) {
       _showMessage(
-        'Could not download the CSV. Your mapping results are still available.',
+        'Could not download the Excel file. Your mapping results are still available.',
       );
     } finally {
       if (_canAcceptResult) setState(() => _isPreparingCsv = false);
@@ -343,7 +310,7 @@ class _AnalysisFlowScreenState extends State<AnalysisFlowScreen> {
     final output = XFile.fromData(
       csv.bytes,
       name: csv.fileName,
-      mimeType: 'text/csv',
+      mimeType: normalizedExcelMimeType,
     );
     if (kIsWeb) {
       // Browsers report the request, not whether the file reached the disk.
@@ -353,7 +320,7 @@ class _AnalysisFlowScreenState extends State<AnalysisFlowScreen> {
     final location = await getSaveLocation(
       suggestedName: csv.fileName,
       acceptedTypeGroups: const [
-        XTypeGroup(label: 'CSV files', extensions: ['csv']),
+        XTypeGroup(label: 'Excel files', extensions: ['xlsx']),
       ],
     );
     if (location == null) return false;
@@ -390,7 +357,7 @@ class _AnalysisFlowScreenState extends State<AnalysisFlowScreen> {
                           'The backend may continue processing your file. '
                           'Starting another run sends a new request.'
                     : _csv != null
-                    ? 'Leaving will discard these results and the CSV that has not been downloaded. '
+                    ? 'Leaving will discard these results and the Excel file that has not been downloaded. '
                           'Your original file will stay unchanged.'
                     : 'Leaving will discard these mapping suggestions. '
                           'Your original file will stay unchanged.',
@@ -437,6 +404,28 @@ class _AnalysisFlowScreenState extends State<AnalysisFlowScreen> {
     }
   }
 
+  Future<void> _navigateWorkspace(AppSection target) async {
+    final active = _showEvaluation ? AppSection.evaluate : AppSection.normalize;
+    if (target == active || _exitInProgress || _isSaving || _isPreparingCsv) {
+      return;
+    }
+    setState(() => _exitInProgress = true);
+    final leave = await confirmSectionChange(
+      context,
+      target,
+      hasProgress: _showEvaluation || !_downloadRequested,
+      running: _status == ProcessingStatus.analyzing || _isEvaluating,
+    );
+    if (!mounted) return;
+    if (!leave) {
+      setState(() => _exitInProgress = false);
+      return;
+    }
+    setState(() => _allowPop = true);
+    await WidgetsBinding.instance.endOfFrame;
+    if (mounted) openAppSection(context, target);
+  }
+
   @override
   Widget build(BuildContext context) {
     final proposal = _proposal;
@@ -444,22 +433,18 @@ class _AnalysisFlowScreenState extends State<AnalysisFlowScreen> {
     final busy = _exitInProgress || _isPreparingCsv || _isSaving;
     final Widget screen;
     if (_showEvaluation) {
-      screen = EvaluationResultsScreen(
-        fileName: widget.file.name,
-        result: _evaluationResult,
-        isLoading: _isEvaluating,
-        errorMessage: _evaluationError,
-        isPreparingDownload: _isPreparingCsv,
+      screen = EvaluationUploadScreen(
+        session: _evaluationSession,
+        analysisResponse: _analysisResponse,
+        sourceFileName: widget.file.name,
+        api: widget.evaluationApi ?? _createEvaluationApi(),
+        pickFile: widget.pickEvaluationFile,
+        onBusyChanged: (value) => _isEvaluating = value,
+        onBack: _backFromEvaluation,
+        onDownload: busy || _downloadExpired ? null : _prepareDownload,
         downloadError: _downloadExpired
             ? 'This download has expired. Start a new run to generate it again.'
             : null,
-        onRetry: busy || _isEvaluating ? null : _evaluateResult,
-        onBackToReview: busy ? null : _backFromEvaluation,
-        onDownload: busy || _isEvaluating || _downloadExpired
-            ? null
-            : _prepareDownload,
-        onStartNewRun: busy ? null : _returnToUpload,
-        onHome: busy ? null : () => _returnToUpload(goHome: true),
       );
     } else if (_showDownload && csv != null && proposal != null) {
       screen = DownloadScreen(
@@ -481,6 +466,9 @@ class _AnalysisFlowScreenState extends State<AnalysisFlowScreen> {
       );
     } else if (_showReview && proposal != null) {
       screen = ReviewScreen(
+        runData: _analysisResponse?['data'] is Map
+            ? Map<String, dynamic>.from(_analysisResponse!['data'] as Map)
+            : const {},
         fileName: widget.file.name,
         fileSize: _fileSize,
         fields: proposal.fields,
@@ -512,41 +500,46 @@ class _AnalysisFlowScreenState extends State<AnalysisFlowScreen> {
         onStartNewRun: busy ? null : _returnToUpload,
       );
     }
-    return PopScope<void>(
-      canPop: _allowPop,
-      onPopInvokedWithResult: (didPop, result) {
-        if (didPop) {
-          _didPop = true;
-        } else if (_showEvaluation && !_isPreparingCsv && !_isSaving) {
-          _backFromEvaluation();
-        } else if (_showDownload && !_isSaving) {
-          _backToReview();
-        } else {
-          _returnToUpload();
-        }
-      },
-      child: Stack(
-        children: [
-          screen,
-          if (_isPreparingCsv) ...[
-            const ModalBarrier(dismissible: false, color: Color(0x33000000)),
-            const Center(
-              child: Card(
-                child: Padding(
-                  padding: EdgeInsets.all(28),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      CircularProgressIndicator(color: Color(0xFF00858A)),
-                      SizedBox(height: 16),
-                      Text('Preparing your download…'),
-                    ],
+    return AppNavigationScope(
+      section: _showEvaluation ? AppSection.evaluate : AppSection.normalize,
+      navigate: _navigateWorkspace,
+      enabled: !_isSaving && !_isPreparingCsv,
+      child: PopScope<void>(
+        canPop: _allowPop,
+        onPopInvokedWithResult: (didPop, result) {
+          if (didPop) {
+            _didPop = true;
+          } else if (_showEvaluation && !_isPreparingCsv && !_isSaving) {
+            _backFromEvaluation();
+          } else if (_showDownload && !_isSaving) {
+            _backToReview();
+          } else {
+            _returnToUpload();
+          }
+        },
+        child: Stack(
+          children: [
+            screen,
+            if (_isPreparingCsv) ...[
+              const ModalBarrier(dismissible: false, color: Color(0x33000000)),
+              const Center(
+                child: Card(
+                  child: Padding(
+                    padding: EdgeInsets.all(28),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        CircularProgressIndicator(color: Color(0xFF00858A)),
+                        SizedBox(height: 16),
+                        Text('Preparing your download…'),
+                      ],
+                    ),
                   ),
                 ),
               ),
-            ),
+            ],
           ],
-        ],
+        ),
       ),
     );
   }
