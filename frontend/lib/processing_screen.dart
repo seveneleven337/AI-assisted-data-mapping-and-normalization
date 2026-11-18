@@ -1,3 +1,4 @@
+import 'app_navigation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
@@ -112,13 +113,7 @@ class ProcessingScreen extends StatelessWidget {
                 if (smallScreen)
                   Padding(
                     padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-                    child: Row(
-                      children: [
-                        Expanded(child: _normalizeNavigation()),
-                        const SizedBox(width: 8),
-                        Expanded(child: _evaluationNavigation()),
-                      ],
-                    ),
+                    child: const AppNavigationLinks(horizontal: true),
                   ),
                 Expanded(
                   child: Row(
@@ -146,15 +141,7 @@ class ProcessingScreen extends StatelessWidget {
       ),
       child: Row(
         children: [
-          Image.asset(
-            'assets/brand/normalign.png',
-            width: 40,
-            height: 40,
-            fit: BoxFit.contain,
-            semanticLabel: 'NormAlign logo',
-          ),
-          const SizedBox(width: 10),
-          Text('NormAlign', style: _textStyle(25, weight: FontWeight.w700)),
+          const AppBrand(),
           if (!smallScreen) ...[
             const SizedBox(width: 20),
             Container(width: 1, height: 24, color: borderColor),
@@ -179,68 +166,13 @@ class ProcessingScreen extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            'WORKSPACE',
-            style: _textStyle(11, color: mutedColor, weight: FontWeight.w600),
-          ),
-          const SizedBox(height: 24),
-          _normalizeNavigation(),
-          const SizedBox(height: 8),
-          _evaluationNavigation(),
+          const AppNavigationLinks(),
           const Spacer(),
           const Divider(color: borderColor),
           const SizedBox(height: 8),
           Text(
             'One CSV file at a time.',
             style: _textStyle(12, color: mutedColor),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _normalizeNavigation() => _navigationButton(
-    label: 'Normalize data',
-    iconName: 'file_up_sidebar',
-    selected: true,
-    onPressed: () {}, // Already in the normalization flow.
-  );
-
-  Widget _evaluationNavigation() => _navigationButton(
-    label: 'Evaluate results',
-    iconName: 'list_checks',
-    onPressed: onEvaluate,
-  );
-
-  Widget _navigationButton({
-    required String label,
-    required String iconName,
-    bool selected = false,
-    VoidCallback? onPressed,
-  }) {
-    return TextButton(
-      onPressed: onPressed,
-      style: TextButton.styleFrom(
-        foregroundColor: teal,
-        backgroundColor: selected ? tintColor : Colors.transparent,
-        minimumSize: const Size(0, 48),
-        padding: const EdgeInsets.all(12),
-        alignment: Alignment.centerLeft,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-      ),
-      child: Row(
-        children: [
-          SvgPicture.asset('assets/icons/$iconName.svg', width: 20, height: 20),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Text(
-              label,
-              style: _textStyle(
-                13,
-                color: selected ? darkTeal : mutedColor,
-                weight: FontWeight.w600,
-              ),
-            ),
           ),
         ],
       ),

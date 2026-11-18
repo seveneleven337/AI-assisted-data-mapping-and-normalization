@@ -5,6 +5,7 @@ import pytest
 from app.services.common import build_categories, build_truth
 from app.services.ground_truth_file import MAX_BYTES, parse_ground_truth_file
 
+FORMAT_BASE = "source,A,B\naccepted_names,a,b\ncategory,easy,easy\nformat,integer,closed:x|y\n"
 FIXTURE = Path(__file__).resolve().parent / "fixtures" / "ground_truth_file_hr_001.csv"
 BASE = "source,A,B\naccepted_names,a|x,b\ncategory,easy,hard\n"
 
@@ -73,3 +74,33 @@ def test_non_utf8_is_rejected():
 def test_oversized_file_is_rejected():
     with pytest.raises(ValueError, match="larger than"):
         parse_ground_truth_file(b"x" * (MAX_BYTES + 1))
+
+
+def test_format_row_is_parsed():
+    gt = parse(FORMAT_BASE + "value,1,x\n")
+    assert gt.formats == {"A": "integer", "B": "closed:x|y"}
+    assert gt.rows == [{"a": "1", "b": "x"}]
+
+
+def test_format_row_is_optional():
+    assert parse(BASE).formats == {}
+
+
+def test_none_and_empty_specs_are_not_checked():
+    assert parse("source,A,B\naccepted_names,a,b\ncategory,easy,easy\nformat,integer,none\n").formats == {"A": "integer"}
+    assert parse("source,A,B\naccepted_names,a,b\ncategory,easy,easy\nformat,integer,\n").formats == {"A": "integer"}
+
+
+def test_closed_can_learn_from_value_rows():
+    gt = parse("source,A\naccepted_names,a\ncategory,easy\nformat,closed\nvalue,x\nvalue,y\n")
+    assert gt.formats == {"A": "closed"}
+
+
+@pytest.mark.parametrize("text,message", [
+    ("source,A\naccepted_names,a\ncategory,easy\nformat,banana\n", "column 'A': unknown format"),
+    ("source,A\naccepted_names,a\ncategory,easy\nformat,closed\n", "needs value rows"),
+    (FORMAT_BASE + "value,1,x\nformat,integer,integer\n", "must start with 'value'"),
+])
+def test_bad_format_rows_are_rejected(text, message):
+    with pytest.raises(ValueError, match=message):
+        parse(text)
