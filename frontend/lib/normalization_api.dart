@@ -28,7 +28,7 @@ class NormalizedCsv {
 class NormalizationApi {
   NormalizationApi({
     required this.normalizeUrl,
-    this.timeout = const Duration(minutes: 2),
+    this.timeout = const Duration(minutes: 30),
     http.Client Function()? clientFactory,
   }) : _clientFactory = clientFactory ?? http.Client.new {
     if (!['http', 'https'].contains(normalizeUrl.scheme) ||

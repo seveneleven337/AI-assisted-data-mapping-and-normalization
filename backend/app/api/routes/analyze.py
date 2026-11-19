@@ -12,14 +12,14 @@ from dataclasses import asdict
 from functools import lru_cache
 from time import perf_counter
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, Form, UploadFile
 from fastapi.responses import JSONResponse
 
 from app.api.pipeline import prepare_input
 from app.api.response import APIResponse
 from app.core.config import settings
 from app.core.download_store import save_normalized_data
-from app.genai.llm.gemini import GeminiClient, LLMError
+from app.genai.llm.ollama import LLMError, OllamaClient
 from app.postprocessing.normalizer import normalize_table
 from app.postprocessing.report import build_report, format_report
 
@@ -28,22 +28,32 @@ router = APIRouter()
 
 
 @lru_cache
-def _create_gemini_client(api_key: str, model: str) -> GeminiClient:
-    return GeminiClient(api_key=api_key, model=model)
+def _create_ollama_client(
+    base_url: str,
+    model: str,
+    num_ctx: int,
+    temperature: float,
+    top_p: float,
+    repeat_penalty: float,
+) -> OllamaClient:
+    return OllamaClient(
+        base_url=base_url,
+        model=model,
+        num_ctx=num_ctx,
+        temperature=temperature,
+        top_p=top_p,
+        repeat_penalty=repeat_penalty,
+    )
 
 
-def get_gemini_client() -> GeminiClient:
-    # A dependency cannot return a response, so it raises; the exception
-    # handler sends it as an APIResponse.
-    if not settings.GEMINI_API_KEY:
-        raise HTTPException(
-            status_code=503,
-            detail="Gemini is not configured. Set GEMINI_API_KEY.",
-        )
-
-    return _create_gemini_client(
-        settings.GEMINI_API_KEY,
-        settings.GEMINI_MODEL,
+def get_ollama_client() -> OllamaClient:
+    return _create_ollama_client(
+        settings.OLLAMA_BASE_URL,
+        settings.OLLAMA_MODEL,
+        settings.OLLAMA_NUM_CTX,
+        settings.OLLAMA_TEMPERATURE,
+        settings.OLLAMA_TOP_P,
+        settings.OLLAMA_REPEAT_PENALTY,
     )
 
 
@@ -55,7 +65,7 @@ async def analyze(
         default=None,
         max_length=settings.MAX_CONTEXT_LENGTH,
     ),
-    client: GeminiClient = Depends(get_gemini_client),
+    client: OllamaClient = Depends(get_ollama_client),
 ) -> APIResponse | JSONResponse:
     started = perf_counter()
     prepared = await prepare_input(file, domain, context)
@@ -65,7 +75,7 @@ async def analyze(
         result = await client.propose(prepared.prompt)
     except LLMError as exc:
         logger.warning(
-            "Gemini analysis failed: %s",
+            "LLM analysis failed: %s",
             exc.__cause__ or exc,
         )
         return APIResponse.error(
@@ -96,14 +106,13 @@ async def analyze(
 
     report["time"] = {
         "preprocessing_ms": _elapsed_ms(started, prompt_sent),
+        # Legacy response key retained for frontend compatibility.
         "gemini_ms": _elapsed_ms(prompt_sent, answered),
         "postprocessing_ms": _elapsed_ms(answered, finished),
     }
 
-    # The tokens Gemini counted for generating the proposal.
     report["tokens"] = asdict(result.tokens) if result.tokens else None
 
-    # The domain as used in the prompt. An empty domain counts as not sent.
     report["domain"] = {
         "sent": prepared.domain is not None,
         "name": prepared.domain,
@@ -115,9 +124,6 @@ async def analyze(
         data=report,
     )
 
-    # Save the normalized table so it can be downloaded without a request
-    # body, with this response for the download's metadata. The response is
-    # saved before its download_id exists, so /normalize adds the id to it.
     normalized_table = report["normalized"]
     download_id = save_normalized_data(
         columns=normalized_table["columns"],

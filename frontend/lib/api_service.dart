@@ -22,7 +22,7 @@ class AnalysisApiException implements Exception {
 class AnalysisApi {
   AnalysisApi({
     required this.analyzeUrl,
-    this.timeout = const Duration(minutes: 2),
+    this.timeout = const Duration(minutes: 30),
     http.Client Function()? clientFactory,
   }) : _clientFactory = clientFactory ?? http.Client.new {
     if (!['http', 'https'].contains(analyzeUrl.scheme) ||

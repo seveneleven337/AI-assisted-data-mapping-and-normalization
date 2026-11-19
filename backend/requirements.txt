@@ -2,6 +2,5 @@ fastapi
 uvicorn[standard]
 python-multipart
 pytest
-httpx2
-google-genai  # New, needed for Gemini LLM API integration
-openpyxl 
+httpx
+openpyxl
