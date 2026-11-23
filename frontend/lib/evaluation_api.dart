@@ -38,25 +38,9 @@ class EvaluationRequest {
       };
     }).toList();
     final payload = <String, dynamic>{'model': model, 'mappings': mappings};
-    final rawSchema = data['proposed_schema'];
-    if (rawSchema != null) {
-      final schema = _map(rawSchema);
-      final rawFields = schema['fields'];
-      if (rawFields is! List) {
-        throw const FormatException('Invalid proposed schema.');
-      }
-      payload['proposed_schema'] = {
-        'fields': rawFields.map((raw) {
-          final field = _map(raw);
-          return <String, dynamic>{
-            'name': _text(field['name']),
-            if (field['dtype'] is String) 'dtype': field['dtype'],
-            if (field['description'] is String)
-              'description': field['description'],
-            'sources': _strings(field['sources'] ?? const []),
-          };
-        }).toList(),
-      };
+    // The evaluation service derives processing metrics from this metadata.
+    for (final key in ['time', 'tokens', 'summary', 'normalized', 'domain']) {
+      if (data[key] != null) payload[key] = _map(data[key]);
     }
     return EvaluationRequest._({'data': payload});
   }
@@ -146,7 +130,23 @@ class EvaluationResult {
     required this.metrics,
     required this.mappings,
     required this.unmappedSources,
+    this.warnings = const [],
+    this.processing = const {},
+    this.evaluationMs,
+    this.categoryAccuracy = const {},
+    this.valueMetrics = const {},
+    this.successCriteria = const {},
+    this.valueSuccessCriteria = const {},
+    this.domainKnowledgeUsed,
   });
+  final List<String> warnings;
+  final Map<String, dynamic> processing;
+  final double? evaluationMs;
+  final Map<String, dynamic> categoryAccuracy,
+      valueMetrics,
+      successCriteria,
+      valueSuccessCriteria;
+  final bool? domainKnowledgeUsed;
   final String model;
   final EvaluationMetrics metrics;
   final List<EvaluationMapping> mappings;
@@ -157,6 +157,34 @@ class EvaluationResult {
       throw const FormatException('Missing mapping results.');
     }
     return EvaluationResult(
+      categoryAccuracy: json['category_accuracy'] == null
+          ? const {}
+          : Map.unmodifiable(_map(json['category_accuracy'])),
+      valueMetrics: json['value_metrics'] == null
+          ? const {}
+          : Map.unmodifiable(_map(json['value_metrics'])),
+      successCriteria: json['success_criteria'] == null
+          ? const {}
+          : Map.unmodifiable(_map(json['success_criteria'])),
+      valueSuccessCriteria: json['value_success_criteria'] == null
+          ? const {}
+          : Map.unmodifiable(_map(json['value_success_criteria'])),
+      domainKnowledgeUsed: json['domain_knowledge_used'] is bool
+          ? json['domain_knowledge_used'] as bool
+          : null,
+      warnings: List.unmodifiable(
+        (json['warnings'] as List? ?? []).map(
+          (raw) => _text(_map(raw)['message']),
+        ),
+      ),
+      processing: json['processing'] == null
+          ? const {}
+          : Map.unmodifiable(_map(json['processing'])),
+      evaluationMs:
+          (json['timing'] is Map
+                  ? json['timing']['evaluation_ms'] as num?
+                  : null)
+              ?.toDouble(),
       model: _text(json['model']),
       metrics: EvaluationMetrics.fromJson(_map(json['mapping_metrics'])),
       mappings: List.unmodifiable(
@@ -186,25 +214,109 @@ class EvaluationApi {
   final Duration timeout;
   final http.Client Function() _clientFactory;
 
-  Future<EvaluationResult> evaluate(EvaluationRequest request) async {
+  Uri _route(String name, [Map<String, String>? query]) =>
+      evaluateUrl.resolve(name).replace(queryParameters: query);
+
+  Future<String> uploadGroundTruth(String name, List<int> bytes) => _upload(
+    'ground-truth',
+    'ground_truth_id',
+    name,
+    bytes,
+    'csv',
+    5 * 1024 * 1024,
+  );
+
+  Future<String> uploadBackendResponse(String name, List<int> bytes) => _upload(
+    'backend-responses',
+    'response_id',
+    name,
+    bytes,
+    name.toLowerCase().endsWith('.xlsx') ? 'xlsx' : 'json',
+    (name.toLowerCase().endsWith('.xlsx') ? 25 : 10) * 1024 * 1024,
+  );
+
+  Future<String> _upload(
+    String route,
+    String idKey,
+    String name,
+    List<int> bytes,
+    String extension,
+    int limit,
+  ) async {
+    if (!name.toLowerCase().endsWith('.$extension') ||
+        bytes.isEmpty ||
+        bytes.length > limit) {
+      throw EvaluationApiException(
+        'Select a non-empty .$extension file up to ${limit ~/ (1024 * 1024)} MB.',
+      );
+    }
+    final request = http.MultipartRequest('POST', _route(route))
+      ..headers['Accept'] = 'application/json'
+      ..files.add(http.MultipartFile.fromBytes('file', bytes, filename: name));
+    final body = await _send(request);
+    try {
+      return _text(body[idKey]);
+    } on FormatException {
+      throw const EvaluationApiException(
+        'The upload response did not contain a valid file ID.',
+      );
+    }
+  }
+
+  Future<EvaluationResult> evaluate(
+    EvaluationRequest request, {
+    required String groundTruthId,
+  }) async {
+    final message =
+        http.Request(
+            'POST',
+            _route('evaluate', {'ground_truth_id': _text(groundTruthId)}),
+          )
+          ..headers['Content-Type'] = 'application/json; charset=utf-8'
+          ..bodyBytes = utf8.encode(jsonEncode(request.toJson()));
+    return _result(await _send(message));
+  }
+
+  Future<EvaluationResult> evaluateOffline({
+    required String groundTruthId,
+    required String responseId,
+  }) async {
+    return _result(
+      await _send(
+        http.Request(
+          'POST',
+          _route('evaluate-offline', {
+            'ground_truth_id': _text(groundTruthId),
+            'response_id': _text(responseId),
+          }),
+        ),
+      ),
+    );
+  }
+
+  EvaluationResult _result(Map<String, dynamic> body) {
+    try {
+      return EvaluationResult.fromJson(body);
+    } on FormatException {
+      throw const EvaluationApiException(
+        'The evaluation response is missing valid results.',
+      );
+    }
+  }
+
+  Future<Map<String, dynamic>> _send(http.BaseRequest request) async {
     final client = _clientFactory();
     try {
-      final response = await client
-          .post(
-            evaluateUrl,
-            headers: {
-              'Content-Type': 'application/json; charset=utf-8',
-              'Accept': 'application/json',
-            },
-            body: utf8.encode(jsonEncode(request.toJson())),
-          )
-          .timeout(timeout);
+      request.headers['Accept'] = 'application/json';
+      final response = await (() async => http.Response.fromStream(
+        await client.send(request),
+      ))().timeout(timeout);
       Map<String, dynamic>? body;
       try {
         final value = jsonDecode(utf8.decode(response.bodyBytes));
         if (value is Map<String, dynamic>) body = value;
       } on FormatException {
-        /* A failed proxy can return an HTML response. */
+        // Proxies may return HTML when the service is unavailable.
       }
       if (response.statusCode < 200 || response.statusCode >= 300) {
         throw EvaluationApiException(
@@ -217,16 +329,10 @@ class EvaluationApi {
           'The evaluation service returned an unreadable response.',
         );
       }
-      try {
-        return EvaluationResult.fromJson(body);
-      } on FormatException {
-        throw const EvaluationApiException(
-          'The evaluation response is missing valid results.',
-        );
-      }
+      return body;
     } on TimeoutException {
       throw const EvaluationApiException(
-        'Evaluation timed out. You can try again; your analysis result is still available.',
+        'Evaluation timed out. Your selected files are still available; try again when ready.',
       );
     } on http.ClientException {
       throw const EvaluationApiException(
@@ -274,10 +380,10 @@ class EvaluationApi {
 }
 
 Map<String, dynamic> _map(Object? value) {
-  if (value is! Map<String, dynamic>) {
+  if (value is! Map || value.keys.any((key) => key is! String)) {
     throw const FormatException('Expected a JSON object.');
   }
-  return value;
+  return Map<String, dynamic>.from(value);
 }
 
 String _text(Object? value) {

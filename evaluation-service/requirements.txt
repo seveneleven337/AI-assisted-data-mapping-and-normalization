@@ -3,3 +3,5 @@ uvicorn[standard]
 pydantic
 pytest
 httpx2
+python-multipart
+defusedxml>=0.7.1

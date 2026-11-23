@@ -1,3 +1,4 @@
+import 'app_navigation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'upload_limit_note.dart';
@@ -5,7 +6,7 @@ import 'upload_limit_note.dart';
 class WelcomeScreen extends StatelessWidget {
   const WelcomeScreen({super.key, this.onNormalize, this.onEvaluate});
 
-  // We will connect these to the other screens later.
+  // Starts the normalization workflow.
   final VoidCallback? onNormalize;
   final VoidCallback? onEvaluate;
 
@@ -17,63 +18,50 @@ class WelcomeScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: Colors.white,
-      body: SafeArea(
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            final isSmallScreen = constraints.maxWidth < 760;
-            // Use tighter spacing when the browser window is short.
-            final compactHeight = constraints.maxHeight < 700;
+    return AppNavigationScope(
+      section: AppSection.home,
+      navigate: (target) async {
+        if (target == AppSection.normalize) onNormalize?.call();
+        if (target == AppSection.evaluate) onEvaluate?.call();
+      },
+      child: Scaffold(
+        backgroundColor: Colors.white,
+        body: SafeArea(
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final isSmallScreen = constraints.maxWidth < 760;
+              // Use tighter spacing when the browser window is short.
+              final compactHeight = constraints.maxHeight < 700;
 
-            return Column(
-              children: [
-                _buildHeader(isSmallScreen),
+              return Column(
+                children: [
+                  _buildHeader(isSmallScreen),
 
-                // On smaller screens, show navigation above the content.
-                if (isSmallScreen)
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                  // On smaller screens, show navigation above the content.
+                  if (isSmallScreen)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                      child: const AppNavigationLinks(horizontal: true),
+                    ),
+
+                  Expanded(
                     child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
+                        if (!isSmallScreen) _buildSidebar(context),
+
                         Expanded(
-                          child: _buildNavigationButton(
-                            context: context,
-                            label: 'Normalize data',
-                            iconName: 'file_up_sidebar',
-                            onPressed: onNormalize,
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: _buildNavigationButton(
-                            context: context,
-                            label: 'Evaluate results',
-                            iconName: 'list_checks',
-                            onPressed: onEvaluate,
-                          ),
+                          child: _buildContent(isSmallScreen, compactHeight),
                         ),
                       ],
                     ),
                   ),
 
-                Expanded(
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      if (!isSmallScreen) _buildSidebar(context),
-
-                      Expanded(
-                        child: _buildContent(isSmallScreen, compactHeight),
-                      ),
-                    ],
-                  ),
-                ),
-
-                _buildFooter(),
-              ],
-            );
-          },
+                  _buildFooter(),
+                ],
+              );
+            },
+          ),
         ),
       ),
     );
@@ -88,15 +76,7 @@ class WelcomeScreen extends StatelessWidget {
       ),
       child: Row(
         children: [
-          Image.asset(
-            'assets/brand/normalign.png',
-            width: 40,
-            height: 40,
-            fit: BoxFit.contain,
-            semanticLabel: 'NormAlign logo',
-          ),
-          const SizedBox(width: 10),
-          Text('NormAlign', style: _textStyle(25, weight: FontWeight.w700)),
+          const AppBrand(),
           if (!isSmallScreen) ...[
             const SizedBox(width: 20),
             Container(width: 1, height: 24, color: borderColor),
@@ -122,69 +102,11 @@ class WelcomeScreen extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            'WORKSPACE',
-            style: _textStyle(11, color: mutedColor, weight: FontWeight.w600),
-          ),
-          const SizedBox(height: 24),
-          _buildNavigationButton(
-            context: context,
-            label: 'Normalize data',
-            iconName: 'file_up_sidebar',
-            onPressed: onNormalize,
-          ),
-          const SizedBox(height: 8),
-          _buildNavigationButton(
-            context: context,
-            label: 'Evaluate results',
-            iconName: 'list_checks',
-            onPressed: onEvaluate,
-          ),
+          const AppNavigationLinks(),
           const Spacer(),
           const Divider(color: borderColor),
           const SizedBox(height: 8),
           UploadLimitNote(style: _textStyle(12, color: mutedColor)),
-        ],
-      ),
-    );
-  }
-
-  // Reusable navigation button.
-  Widget _buildNavigationButton({
-    required BuildContext context,
-    required String label,
-    required String iconName,
-    VoidCallback? onPressed,
-  }) {
-    return TextButton(
-      onPressed: () {
-        if (onPressed != null) {
-          onPressed();
-        } else {
-          ScaffoldMessenger.of(context)
-            ..hideCurrentSnackBar()
-            ..showSnackBar(
-              SnackBar(content: Text('$label screen is not connected yet.')),
-            );
-        }
-      },
-      style: TextButton.styleFrom(
-        foregroundColor: teal,
-        minimumSize: const Size(0, 48),
-        padding: const EdgeInsets.all(12),
-        alignment: Alignment.centerLeft,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-      ),
-      child: Row(
-        children: [
-          SvgPicture.asset('assets/icons/$iconName.svg', width: 20, height: 20),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Text(
-              label,
-              style: _textStyle(13, color: mutedColor, weight: FontWeight.w600),
-            ),
-          ),
         ],
       ),
     );
@@ -213,8 +135,8 @@ class WelcomeScreen extends StatelessWidget {
                 const SizedBox(height: 8),
                 Text(
                   isSmallScreen
-                      ? 'Use the menu above to choose what you would like to do.'
-                      : 'Use the menu on the left to choose what you would like to do.',
+                      ? 'Choose Normalize data from the menu above to get started.'
+                      : 'Choose Normalize data from the menu on the left to get started.',
                   style: _textStyle(14, color: mutedColor),
                 ),
                 SizedBox(height: sectionGap),
@@ -225,9 +147,9 @@ class WelcomeScreen extends StatelessWidget {
                 ),
                 SizedBox(height: sectionGap),
                 _buildIntroduction(
-                  title: 'Evaluate results',
+                  title: 'Evaluate after normalization',
                   description:
-                      'After normalization, check mappings against the built-in HR reference.',
+                      'After normalization, choose Evaluate on the review screen to check mappings against the uploaded ground truth.',
                 ),
               ],
             ),

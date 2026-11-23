@@ -13,6 +13,10 @@ class NormalizationApiException implements Exception {
   String toString() => message;
 }
 
+const normalizedExcelMimeType =
+    'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+
+// Retain the existing type name for callers; bytes are now an Excel workbook.
 class NormalizedCsv {
   const NormalizedCsv({required this.fileName, required this.bytes});
 
@@ -20,7 +24,7 @@ class NormalizedCsv {
   final Uint8List bytes;
 }
 
-/// Downloads the CSV already created by /analyze.
+/// Downloads the Excel file already created by /analyze.
 class NormalizationApi {
   NormalizationApi({
     required this.normalizeUrl,
@@ -63,7 +67,10 @@ class NormalizationApi {
 
     try {
       final response = await client
-          .get(url, headers: {'Accept': 'text/csv, application/json'})
+          .get(
+            url,
+            headers: {'Accept': '$normalizedExcelMimeType, application/json'},
+          )
           .timeout(timeout);
 
       if (response.statusCode == 404) {
@@ -76,7 +83,7 @@ class NormalizationApi {
       if (response.statusCode < 200 || response.statusCode >= 300) {
         throw NormalizationApiException(
           _errorMessage(response.bodyBytes) ??
-              'The backend could not download the CSV '
+              'The backend could not download the Excel file '
                   '(HTTP ${response.statusCode}).',
           statusCode: response.statusCode,
         );
@@ -87,16 +94,16 @@ class NormalizationApi {
           .first
           .trim()
           .toLowerCase();
-      if (mediaType != 'text/csv') {
+      if (mediaType != normalizedExcelMimeType) {
         throw NormalizationApiException(
           _errorMessage(response.bodyBytes) ??
-              'The backend did not return a CSV file. Please try again.',
+              'The backend did not return an Excel file. Please try again.',
           statusCode: response.statusCode,
         );
       }
       if (response.bodyBytes.isEmpty) {
         throw const NormalizationApiException(
-          'The backend returned an empty CSV file.',
+          'The backend returned an empty Excel file.',
         );
       }
 
@@ -109,11 +116,11 @@ class NormalizationApi {
       );
     } on TimeoutException {
       throw const NormalizationApiException(
-        'Downloading the CSV took too long. Please try again.',
+        'Downloading the Excel file took too long. Please try again.',
       );
     } on http.ClientException {
       throw const NormalizationApiException(
-        'Could not reach the backend to download the CSV. '
+        'Could not reach the backend to download the Excel file. '
         'Check that it is running, then try again.',
       );
     } finally {
@@ -129,7 +136,7 @@ class NormalizationApi {
     final name = match?.group(1)?.trim();
     if (name != null &&
         RegExp(
-          r'^[A-Za-z0-9_.-]+\.csv$',
+          r'^[A-Za-z0-9_.-]+\.xlsx$',
           caseSensitive: false,
         ).hasMatch(name)) {
       return name;
@@ -141,7 +148,7 @@ class NormalizationApi {
         ? baseName.substring(0, baseName.length - 4)
         : baseName;
     final safeStem = stem.replaceAll(RegExp(r'[^A-Za-z0-9_.-]'), '_');
-    return '${safeStem.isEmpty ? 'data' : safeStem}_normalized.csv';
+    return '${safeStem.isEmpty ? 'data' : safeStem}_normalized.xlsx';
   }
 
   static String? _errorMessage(Uint8List bytes) {

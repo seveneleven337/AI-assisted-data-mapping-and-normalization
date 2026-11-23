@@ -1,3 +1,4 @@
+import 'app_navigation.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
@@ -272,56 +273,38 @@ class _NormalizeScreenState extends State<NormalizeScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: Colors.white,
-      body: SafeArea(
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            final smallScreen = constraints.maxWidth < 760;
-            return Column(
-              children: [
-                _buildHeader(smallScreen),
-                if (smallScreen)
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+    return AppNavigationScope(
+      section: AppSection.normalize,
+      navigate: _navigateWorkspace,
+      enabled: !_isChoosingFile,
+      child: Scaffold(
+        backgroundColor: Colors.white,
+        body: SafeArea(
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final smallScreen = constraints.maxWidth < 760;
+              return Column(
+                children: [
+                  _buildHeader(smallScreen),
+                  if (smallScreen)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                      child: const AppNavigationLinks(horizontal: true),
+                    ),
+                  Expanded(
                     child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        Expanded(
-                          child: _buildNavigationButton(
-                            context: context,
-                            label: 'Normalize data',
-                            iconName: 'file_up_sidebar',
-                            selected: true,
-                            onPressed: () {},
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: _buildNavigationButton(
-                            context: context,
-                            label: 'Evaluate results',
-                            iconName: 'list_checks',
-                            onPressed: () => _showMessage(
-                              'Normalize your CSV first, then choose Evaluate this result on the review screen.',
-                            ),
-                          ),
-                        ),
+                        if (!smallScreen) _buildSidebar(context),
+                        Expanded(child: _buildContent(smallScreen)),
                       ],
                     ),
                   ),
-                Expanded(
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      if (!smallScreen) _buildSidebar(context),
-                      Expanded(child: _buildContent(smallScreen)),
-                    ],
-                  ),
-                ),
-                _buildFooter(),
-              ],
-            );
-          },
+                  _buildFooter(),
+                ],
+              );
+            },
+          ),
         ),
       ),
     );
@@ -336,15 +319,7 @@ class _NormalizeScreenState extends State<NormalizeScreen> {
       ),
       child: Row(
         children: [
-          Image.asset(
-            'assets/brand/normalign.png',
-            width: 40,
-            height: 40,
-            fit: BoxFit.contain,
-            semanticLabel: 'NormAlign logo',
-          ),
-          const SizedBox(width: 10),
-          Text('NormAlign', style: _textStyle(25, weight: FontWeight.w700)),
+          const AppBrand(),
           if (!isSmallScreen) ...[
             const SizedBox(width: 20),
             Container(width: 1, height: 24, color: borderColor),
@@ -359,6 +334,25 @@ class _NormalizeScreenState extends State<NormalizeScreen> {
     );
   }
 
+  bool _navigating = false;
+  Future<void> _navigateWorkspace(AppSection target) async {
+    if (_navigating ||
+        _isChoosingFile ||
+        _runIsOpen ||
+        target == AppSection.normalize) {
+      return;
+    }
+    _navigating = true;
+    final leave = await confirmSectionChange(
+      context,
+      target,
+      hasProgress: _selectedFile != null,
+    );
+    if (!mounted) return;
+    _navigating = false;
+    if (leave) openAppSection(context, target);
+  }
+
   // Sidebar for wider screens.
   Widget _buildSidebar(BuildContext context) {
     return Container(
@@ -370,27 +364,7 @@ class _NormalizeScreenState extends State<NormalizeScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            'WORKSPACE',
-            style: _textStyle(11, color: mutedColor, weight: FontWeight.w600),
-          ),
-          const SizedBox(height: 24),
-          _buildNavigationButton(
-            context: context,
-            label: 'Normalize data',
-            iconName: 'file_up_sidebar',
-            onPressed: () {},
-            selected: true,
-          ),
-          const SizedBox(height: 8),
-          _buildNavigationButton(
-            context: context,
-            label: 'Evaluate results',
-            iconName: 'list_checks',
-            onPressed: () => _showMessage(
-              'Normalize your CSV first, then choose Evaluate this result on the review screen.',
-            ),
-          ),
+          const AppNavigationLinks(),
           const Spacer(),
           const Divider(color: borderColor),
           const SizedBox(height: 8),
@@ -399,53 +373,6 @@ class _NormalizeScreenState extends State<NormalizeScreen> {
                 ? 'One CSV file at a time.\nUp to $_limitLabel.'
                 : 'One CSV file at a time.',
             style: _textStyle(12, color: mutedColor),
-          ),
-        ],
-      ),
-    );
-  }
-
-  // Reusable navigation button.
-  Widget _buildNavigationButton({
-    required BuildContext context,
-    required String label,
-    required String iconName,
-    VoidCallback? onPressed,
-    bool selected = false,
-  }) {
-    return TextButton(
-      onPressed: () {
-        if (onPressed != null) {
-          onPressed();
-        } else {
-          ScaffoldMessenger.of(context)
-            ..hideCurrentSnackBar()
-            ..showSnackBar(
-              SnackBar(content: Text('$label screen is not connected yet.')),
-            );
-        }
-      },
-      style: TextButton.styleFrom(
-        foregroundColor: teal,
-        backgroundColor: selected ? tintColor : Colors.transparent,
-        minimumSize: const Size(0, 48),
-        padding: const EdgeInsets.all(12),
-        alignment: Alignment.centerLeft,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-      ),
-      child: Row(
-        children: [
-          SvgPicture.asset('assets/icons/$iconName.svg', width: 20, height: 20),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Text(
-              label,
-              style: _textStyle(
-                13,
-                color: selected ? darkTeal : mutedColor,
-                weight: FontWeight.w600,
-              ),
-            ),
           ),
         ],
       ),
