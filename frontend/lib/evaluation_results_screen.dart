@@ -1,3 +1,4 @@
+import 'evaluation_value_quality.dart';
 import 'evaluation_dashboard_charts.dart';
 import 'app_navigation.dart';
 import 'package:flutter/material.dart';
@@ -153,7 +154,7 @@ class EvaluationResultsScreen extends StatelessWidget {
                                     ),
                                     const SizedBox(height: 12),
                                     _notice(
-                                      'Compared with $referenceName. These scores assess column mappings.',
+                                      'Compared with $referenceName. Mapping scores and value-format checks are shown separately.',
                                     ),
                                     const SizedBox(height: 16),
                                     if (isLoading)
@@ -452,6 +453,8 @@ class EvaluationResultsScreen extends StatelessWidget {
     ],
     const SizedBox(height: 16),
     EvaluationDashboardCharts(data: data),
+    const SizedBox(height: 18),
+    EvaluationValueQuality(data: data),
     const SizedBox(height: 18),
     Container(
       decoration: _card(),
